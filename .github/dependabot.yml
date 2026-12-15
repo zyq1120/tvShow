@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: pub
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      media-kit:
+        patterns: ["media_kit*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

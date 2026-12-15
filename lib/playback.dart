@@ -1,0 +1,754 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:tv_show/store.dart';
+
+import 'guide.dart' show SearchPanel;
+import 'player/routing.dart';
+import 'player/stream.dart';
+export 'player/stream.dart' show warmup, stopWarmup;
+
+_PlayerPageState? _activePlayer;
+
+/// Reminder actions may originate from the home route underneath the player.
+void tuneOrPlay(BuildContext context, TvStore store, Channel channel) {
+  final active = _activePlayer;
+  if (active != null && active.mounted && identical(active.store, store)) {
+    final route = ModalRoute.of(active.context);
+    if (route != null && route.isActive) {
+      Navigator.of(active.context).popUntil((r) => identical(r, route));
+      active._pick(channel);
+      return;
+    }
+  }
+  unawaited(playChannel(context, store, channel));
+}
+
+Future<void> playChannel(
+  BuildContext context,
+  TvStore store,
+  Channel channel,
+) async {
+  store.watch(channel);
+  if (Platform.isAndroid) {
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
+    );
+  }
+  try {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => _PlayerPage(store, channel)),
+    );
+  } finally {
+    if (Platform.isAndroid) {
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    }
+  }
+}
+
+class _PlayerPage extends StatefulWidget {
+  const _PlayerPage(this.store, this.channel);
+  final TvStore store;
+  final Channel channel;
+  @override
+  State<_PlayerPage> createState() => _PlayerPageState();
+}
+
+class _PlayerPageState extends State<_PlayerPage> {
+  late Channel channel = widget.channel;
+  TvStore get store => widget.store;
+  var stream = GlobalKey<LiveStreamState>();
+  final focus = FocusNode();
+  Timer? hide, jump, clock;
+  String digits = '';
+  bool visible = true, muted = false;
+  @override
+  void initState() {
+    super.initState();
+    _activePlayer = this;
+    _autoHide();
+    clock = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (visible) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    if (identical(_activePlayer, this)) _activePlayer = null;
+    hide?.cancel();
+    jump?.cancel();
+    clock?.cancel();
+    focus.dispose();
+    super.dispose();
+  }
+
+  void _autoHide() {
+    hide?.cancel();
+    hide = Timer(const Duration(seconds: 5), () {
+      if (stream.currentState?.failed != true) setState(() => visible = false);
+    });
+  }
+
+  void _show() {
+    if (!visible) setState(() => visible = true);
+    _autoHide();
+  }
+
+  void _pick(Channel c) {
+    jump?.cancel();
+    setState(() {
+      digits = '';
+      channel = c;
+      stream = GlobalKey<LiveStreamState>();
+    });
+    store.watch(c);
+    focus.requestFocus();
+    _show();
+  }
+
+  void _step(int delta) {
+    final list = store.channels;
+    final i = stepIndex(
+      list.indexWhere((c) => c.name == channel.name),
+      delta,
+      list.length,
+    );
+    if (i != null) _pick(list[i]);
+  }
+
+  void _digit(String digit) {
+    jump?.cancel();
+    setState(() => digits = digits.length >= 4 ? digit : digits + digit);
+    jump = Timer(const Duration(milliseconds: 1100), () {
+      final number = int.parse(digits);
+      if (number < 1 || number > store.channels.length) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('第 $number 号没有频道'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        setState(() => digits = '');
+      } else {
+        _pick(store.channels[number - 1]);
+      }
+    });
+  }
+
+  KeyEventResult _key(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final digit = event.character ?? key.keyLabel;
+    if (RegExp(r'^\d$').hasMatch(digit)) {
+      _digit(digit);
+    } else if ([
+      LogicalKeyboardKey.escape,
+      LogicalKeyboardKey.backspace,
+      LogicalKeyboardKey.goBack,
+    ].contains(key)) {
+      Navigator.maybePop(context);
+    } else if ([
+      LogicalKeyboardKey.arrowUp,
+      LogicalKeyboardKey.pageUp,
+      LogicalKeyboardKey.arrowLeft,
+      LogicalKeyboardKey.channelUp,
+    ].contains(key)) {
+      _step(-1);
+    } else if ([
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.pageDown,
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.channelDown,
+    ].contains(key)) {
+      _step(1);
+    } else if ([
+      LogicalKeyboardKey.select,
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.space,
+      LogicalKeyboardKey.numpadEnter,
+    ].contains(key)) {
+      _drawer();
+    } else if (key == LogicalKeyboardKey.keyF ||
+        key == LogicalKeyboardKey.slash) {
+      _drawer(search: true);
+    } else if (key == LogicalKeyboardKey.mediaPlayPause) {
+      stream.currentState?.toggle();
+      _show();
+    } else if (key == LogicalKeyboardKey.keyM) {
+      setState(() => muted = !muted);
+      _show();
+    } else if (key == LogicalKeyboardKey.keyR) {
+      stream.currentState?.select(0);
+      _show();
+    } else if (key == LogicalKeyboardKey.keyL) {
+      if (channel.urls.isNotEmpty) {
+        stream.currentState?.select(
+          ((stream.currentState?.line ?? -1) + 1) % channel.urls.length,
+        );
+      }
+      _show();
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  Future<void> _drawer({bool search = false}) async {
+    hide?.cancel();
+    jump?.cancel();
+    setState(() => digits = '');
+    final selected = search
+        ? await showDialog<Channel>(
+            context: context,
+            builder: (_) => SearchPanel(store: store),
+          )
+        : await showGeneralDialog<Channel>(
+            context: context,
+            barrierDismissible: true,
+            barrierLabel: '关闭频道列表',
+            transitionDuration: const Duration(milliseconds: 180),
+            transitionBuilder: (_, a, _, child) => SlideTransition(
+              position: Tween(
+                begin: const Offset(-1, 0),
+                end: Offset.zero,
+              ).animate(a),
+              child: child,
+            ),
+            pageBuilder: (_, _, _) => _Drawer(store, channel),
+          );
+    if (!mounted) return;
+    if (selected != null) {
+      _pick(selected);
+    } else {
+      focus.requestFocus();
+      _show();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = stream.currentState;
+    final time = DateTime.now().toUtc().add(const Duration(hours: 8));
+    final info = store.settings['infoPosition'] ?? 'bl';
+    final right = info.endsWith('r');
+    final top = info.startsWith('t');
+    final program = store.current(channel);
+    final favorite = store.isFavorite(channel);
+    final color = Theme.of(context).colorScheme.primary;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Focus(
+        focusNode: focus,
+        autofocus: true,
+        onKeyEvent: _key,
+        child: MouseRegion(
+          onHover: (_) => _show(),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              if (visible) {
+                setState(() => visible = false);
+              } else {
+                _show();
+              }
+            },
+            onDoubleTap: _drawer,
+            onVerticalDragEnd: (d) {
+              if ((d.primaryVelocity ?? 0).abs() > 160) {
+                _step(d.primaryVelocity! < 0 ? 1 : -1);
+              }
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                LiveStream(
+                  key: stream,
+                  store: store,
+                  channel: channel,
+                  audible: !muted,
+                  onChanged: () {
+                    if (!mounted) return;
+                    setState(() {
+                      if (stream.currentState?.failed == true) visible = true;
+                    });
+                  },
+                ),
+                if (visible)
+                  IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black87,
+                            Colors.transparent,
+                            Colors.transparent,
+                            Colors.black87,
+                          ],
+                          stops: [0, .33, .61, 1],
+                        ),
+                      ),
+                    ),
+                  ),
+                if (visible)
+                  SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Stack(
+                        children: [
+                          Align(
+                            alignment: Alignment.topCenter,
+                            child: Row(
+                              children: [
+                                BackButton(
+                                  onPressed: () => Navigator.maybePop(context),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    channel.name,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                if (store.settings['beijing'] == true)
+                                  Text(
+                                    '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
+                                    style: const TextStyle(fontSize: 16),
+                                  ),
+                                IconButton(
+                                  tooltip: '收藏频道',
+                                  onPressed: () {
+                                    store.toggleFavorite(channel);
+                                    setState(() {});
+                                    _show();
+                                  },
+                                  icon: Icon(
+                                    favorite
+                                        ? Icons.favorite
+                                        : Icons.favorite_border,
+                                    color: favorite ? Colors.redAccent : null,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: '频道列表',
+                                  onPressed: _drawer,
+                                  icon: const Icon(Icons.format_list_bulleted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Positioned(
+                            left: 8,
+                            right: 8,
+                            top: top ? 50 : null,
+                            bottom: top ? null : 54,
+                            child: Column(
+                              crossAxisAlignment: right
+                                  ? CrossAxisAlignment.end
+                                  : CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  [
+                                    channel.group,
+                                    if (program != null) program.title,
+                                    if (current?.line != null)
+                                      Uri.tryParse(channel.urls[current!.line!])
+                                              ?.host ??
+                                          '',
+                                  ].join('   ·   '),
+                                  overflow: TextOverflow.ellipsis,
+                                  maxLines: 1,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    shadows: [Shadow(blurRadius: 4)],
+                                  ),
+                                ),
+                                SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    children: [
+                                      for (
+                                        var i = 0;
+                                        i < channel.urls.length;
+                                        i++
+                                      )
+                                        TextButton(
+                                          style: TextButton.styleFrom(
+                                            backgroundColor: current?.line == i
+                                                ? color.withValues(alpha: .35)
+                                                : Colors.black54,
+                                            foregroundColor: Colors.white,
+                                          ),
+                                          onPressed: () {
+                                            current?.select(i);
+                                            _show();
+                                          },
+                                          child: Text(
+                                            '线路 ${i + 1}${current?.timings.containsKey(i) == true ? ' · ${current?.timings[i] == null ? '超时' : '${current?.timings[i]}ms'}' : ''}',
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
+                                IconButton(
+                                  tooltip: '上一台',
+                                  onPressed: () => _step(-1),
+                                  icon: const Icon(Icons.skip_previous_rounded),
+                                ),
+                                IconButton(
+                                  tooltip: '播放或暂停',
+                                  onPressed: () {
+                                    current?.toggle();
+                                    _show();
+                                  },
+                                  icon: Icon(
+                                    current?.paused == true ||
+                                            current?.failed == true
+                                        ? Icons.play_arrow_rounded
+                                        : Icons.pause_rounded,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: '下一台',
+                                  onPressed: () => _step(1),
+                                  icon: const Icon(Icons.skip_next_rounded),
+                                ),
+                                IconButton(
+                                  tooltip: '静音',
+                                  onPressed: () {
+                                    setState(() => muted = !muted);
+                                    _show();
+                                  },
+                                  icon: Icon(
+                                    muted
+                                        ? Icons.volume_off_outlined
+                                        : Icons.volume_up_outlined,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: '重连',
+                                  onPressed: () {
+                                    current?.select(current.line ?? 0);
+                                    _show();
+                                  },
+                                  icon: const Icon(Icons.refresh),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (digits.isNotEmpty)
+                  Center(
+                    child: Text(
+                      digits,
+                      style: const TextStyle(
+                        fontSize: 64,
+                        fontWeight: FontWeight.bold,
+                        shadows: [Shadow(blurRadius: 12)],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Drawer extends StatefulWidget {
+  const _Drawer(this.store, this.current);
+  final TvStore store;
+  final Channel current;
+  @override
+  State<_Drawer> createState() => _DrawerState();
+}
+
+class _DrawerState extends State<_Drawer> {
+  late final channels = <String, Channel>{
+    for (final c in [
+      ...widget.store.favorites,
+      ...widget.store.channels.where((c) => c.group == widget.current.group),
+      ...widget.store.channels,
+    ])
+      c.name: c,
+  }.values.toList();
+  late int index = channels
+      .indexWhere((c) => c.name == widget.current.name)
+      .clamp(0, channels.length);
+  late final scroll = ScrollController(initialScrollOffset: index * 68.0);
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Material(
+        color: const Color(0xF51A1C21),
+        child: SafeArea(
+          child: SizedBox(
+            width: 360,
+            child: Focus(
+              autofocus: true,
+              onKeyEvent: (_, event) {
+                if (event is KeyUpEvent) return KeyEventResult.ignored;
+                final k = event.logicalKey;
+                if ([
+                  LogicalKeyboardKey.arrowLeft,
+                  LogicalKeyboardKey.backspace,
+                  LogicalKeyboardKey.escape,
+                ].contains(k)) {
+                  Navigator.pop(context);
+                } else if (channels.isEmpty) {
+                  return KeyEventResult.ignored;
+                } else if ([
+                  LogicalKeyboardKey.enter,
+                  LogicalKeyboardKey.space,
+                  LogicalKeyboardKey.select,
+                  LogicalKeyboardKey.numpadEnter,
+                ].contains(k)) {
+                  Navigator.pop(context, channels[index]);
+                } else if ([
+                  LogicalKeyboardKey.arrowUp,
+                  LogicalKeyboardKey.pageUp,
+                  LogicalKeyboardKey.arrowDown,
+                  LogicalKeyboardKey.pageDown,
+                ].contains(k)) {
+                  setState(
+                    () => index =
+                        (index +
+                            ([
+                                  LogicalKeyboardKey.arrowUp,
+                                  LogicalKeyboardKey.pageUp,
+                                ].contains(k)
+                                ? -1
+                                : 1)) %
+                        channels.length,
+                  );
+                  scroll.jumpTo(
+                    (index * 68 - scroll.position.viewportDimension / 2 + 34)
+                        .clamp(0.0, scroll.position.maxScrollExtent),
+                  );
+                } else {
+                  return KeyEventResult.ignored;
+                }
+                return KeyEventResult.handled;
+              },
+              child: Column(
+                children: [
+                  ListTile(
+                    title: const Text('频道列表'),
+                    subtitle: Text('收藏优先  ·  ${channels.length} 个频道'),
+                    trailing: CloseButton(
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      controller: scroll,
+                      itemCount: channels.length,
+                      itemExtent: 68,
+                      itemBuilder: (context, i) {
+                        final c = channels[i];
+                        return ListTile(
+                          selected: i == index,
+                          selectedTileColor: Theme.of(context)
+                              .colorScheme
+                              .primary
+                              .withValues(alpha: .17),
+                          leading: Icon(
+                            widget.store.isFavorite(c)
+                                ? Icons.favorite
+                                : Icons.live_tv_outlined,
+                          ),
+                          title: Text(
+                            c.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            widget.store.current(c)?.title ?? c.group,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: c.name == widget.current.name
+                              ? const Icon(Icons.equalizer)
+                              : null,
+                          onTap: () => Navigator.pop(context, c),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class MultiView extends StatefulWidget {
+  const MultiView({super.key, required this.store});
+  final TvStore store;
+  @override
+  State<MultiView> createState() => _MultiViewState();
+}
+
+class _MultiViewState extends State<MultiView> {
+  int main = 0;
+  final picks = <Channel>[];
+  String? source;
+  void _sync() {
+    final store = widget.store;
+    if (source != store.source.id) {
+      picks.clear();
+      source = store.source.id;
+      main = 0;
+    }
+    final all = {for (final c in store.channels) c.name: c};
+    picks.removeWhere((c) => !all.containsKey(c.name));
+    for (var i = 0; i < picks.length; i++) {
+      picks[i] = all[picks[i].name]!;
+    }
+    for (final c in store.favorites.followedBy(store.channels)) {
+      if (picks.length == 4) break;
+      if (!picks.any((item) => item.name == c.name)) picks.add(c);
+    }
+    if (main >= picks.length) main = 0;
+  }
+
+  void _next(int i) {
+    final all = widget.store.channels;
+    final n = stepIndex(
+      all.indexWhere((c) => c.name == picks[i].name),
+      1,
+      all.length,
+    );
+    if (n != null) setState(() => picks[i] = all[n]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Release all four native decoders while another route owns the screen.
+    if (ModalRoute.isCurrentOf(context) == false) {
+      return const SizedBox.shrink();
+    }
+    _sync();
+    if (picks.isEmpty) return const Center(child: Text('还没有可播放的频道'));
+    final accent = Theme.of(context).colorScheme.primary;
+    return LayoutBuilder(
+      builder: (context, size) {
+        final narrow = size.maxWidth < 560;
+        final columns = narrow ? 1 : 2;
+        final extent = narrow
+            ? size.maxWidth * 9 / 16
+            : (size.maxHeight.isFinite
+                      ? (size.maxHeight - 10) / 2
+                      : size.maxWidth * 9 / 32)
+                  .clamp(150.0, double.infinity);
+        return GridView.builder(
+          itemCount: picks.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisExtent: extent,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+          ),
+          itemBuilder: (context, i) {
+            final c = picks[i];
+            final active = main == i;
+            return Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: Colors.black,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  width: 2,
+                  color: active ? accent : Colors.white12,
+                ),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => main = i),
+                    child: LiveStream(
+                      key: ValueKey((source, c.name, c.urls.join('|'))),
+                      store: widget.store,
+                      channel: c,
+                      multi: true,
+                      audible: active,
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: ColoredBox(
+                      color: Colors.black54,
+                      child: Row(
+                        children: [
+                          IconButton(
+                            onPressed: () => setState(() => main = i),
+                            tooltip: active ? '主音轨' : '设为主音轨',
+                            icon: Icon(
+                              active ? Icons.volume_up : Icons.volume_off,
+                              color: active ? accent : Colors.white70,
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              c.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => _next(i),
+                            child: const Text('换台'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
