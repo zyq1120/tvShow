@@ -41,7 +41,9 @@ android {
     }
     buildTypes {
         release {
+            // Fall back to debug signing so CI builds without secrets are still installable.
             signingConfig = signingConfigs.findByName("production")
+                ?: signingConfigs.getByName("debug")
         }
     }
 }
