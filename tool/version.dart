@@ -15,8 +15,9 @@ void main(List<String> args) {
     multiLine: true,
   );
   final match = pattern.firstMatch(raw);
-  if (match == null)
+  if (match == null) {
     throw const FormatException('Expected MAJOR.MINOR.PATCH+BUILD');
+  }
   final parts = List.generate(4, (i) => int.parse(match[i + 1]!));
   final level = ['major', 'minor', 'patch'].indexOf(args.single);
   if (level >= 0) {
