@@ -372,6 +372,49 @@ class _PlayerPageState extends State<_PlayerPage> {
                                     shadows: [Shadow(blurRadius: 4)],
                                   ),
                                 ),
+                                if (program != null) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    '直播中  ${hm(store, program.start)} – ${hm(store, program.end)}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.white70,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  SizedBox(
+                                    width: 300,
+                                    child: LinearProgressIndicator(
+                                      value:
+                                          (DateTime.now()
+                                                      .difference(program.start)
+                                                      .inMilliseconds /
+                                                  program.end
+                                                      .difference(program.start)
+                                                      .inMilliseconds)
+                                              .clamp(0.0, 1.0),
+                                      minHeight: 3,
+                                    ),
+                                  ),
+                                  for (final next
+                                      in store
+                                          .guide(channel)
+                                          .where(
+                                            (p) =>
+                                                p.start.isAfter(DateTime.now()),
+                                          )
+                                          .take(2))
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 5),
+                                      child: Text(
+                                        '${hm(store, next.start)}  ${next.title}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.white70,
+                                        ),
+                                      ),
+                                    ),
+                                ],
                                 SingleChildScrollView(
                                   scrollDirection: Axis.horizontal,
                                   child: Row(
