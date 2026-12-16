@@ -65,6 +65,7 @@ class _PlayerPageState extends State<_PlayerPage> {
   final focus = FocusNode();
   Timer? hide, jump, clock;
   String digits = '';
+  DateTime? lastBackgroundTap;
   bool visible = true, muted = false, floating = false;
   static const floatingWindow = MethodChannel('tv_show/picture_in_picture');
   bool get canFloat => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
@@ -279,13 +280,21 @@ class _PlayerPageState extends State<_PlayerPage> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () {
+              final now = DateTime.now();
+              if (lastBackgroundTap != null &&
+                  now.difference(lastBackgroundTap!) <
+                      const Duration(milliseconds: 300)) {
+                lastBackgroundTap = null;
+                _drawer();
+                return;
+              }
+              lastBackgroundTap = now;
               if (visible) {
                 setState(() => visible = false);
               } else {
                 _show();
               }
             },
-            onDoubleTap: _drawer,
             onVerticalDragEnd: (d) {
               if ((d.primaryVelocity ?? 0).abs() > 160) {
                 _step(d.primaryVelocity! < 0 ? 1 : -1);

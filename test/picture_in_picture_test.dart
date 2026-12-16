@@ -39,7 +39,7 @@ void main() {
     );
     await tester.tap(find.text('开始'));
     await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await tester.tap(find.byIcon(Icons.picture_in_picture_alt_outlined));
     await tester.pumpAndSettle();
     expect(calls.last.arguments, isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
