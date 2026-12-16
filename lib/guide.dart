@@ -123,6 +123,8 @@ class GuideView extends StatefulWidget {
 
 class _GuideViewState extends State<GuideView> {
   String? group;
+  String filter = '';
+  int hours = 5;
   late final Timer timer;
   @override
   void initState() {
@@ -151,7 +153,16 @@ class _GuideViewState extends State<GuideView> {
     final selected = groups.containsKey(group)
         ? group
         : groups.keys.firstOrNull;
-    final list = groups[selected] ?? [];
+    final list = filter.isEmpty
+        ? groups[selected] ?? <Channel>[]
+        : s.channels
+              .where(
+                (c) =>
+                    c.name.toLowerCase().contains(filter) &&
+                    s.guide(c).isNotEmpty,
+              )
+              .take(20)
+              .toList();
     final accent = Theme.of(context).colorScheme.primary;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -180,12 +191,44 @@ class _GuideViewState extends State<GuideView> {
             ),
           ],
         ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final h in [3, 5, 9])
+                ChoiceChip(
+                  label: Text('$h 小时'),
+                  selected: hours == h,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => hours = h),
+                ),
+              SizedBox(
+                width: 220,
+                child: TextField(
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: '搜索频道，例如 CCTV / 卫视',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                  onChanged: (value) =>
+                      setState(() => filter = value.trim().toLowerCase()),
+                ),
+              ),
+              OutlinedButton(onPressed: s.reloadEpg, child: const Text('刷新')),
+            ],
+          ),
+        ),
         if (list.isEmpty)
           Expanded(
             child: Center(
               child: Text(
-                s.epgError ??
-                    (s.loading ? '正在加载节目单…' : '暂无匹配的节目单，请在设置中检查 XMLTV 源'),
+                filter.isNotEmpty
+                    ? '没有匹配的频道或节目单'
+                    : s.epgError ??
+                          (s.loading ? '正在加载节目单…' : '暂无匹配的节目单，请在设置中检查 XMLTV 源'),
               ),
             ),
           )
@@ -251,7 +294,11 @@ class _GuideViewState extends State<GuideView> {
                 }
                 final width = math.max(1000.0, box.maxWidth - 152);
                 double x(DateTime t) =>
-                    width * (t.difference(start).inSeconds / 18000).clamp(0, 1);
+                    width *
+                    (t.difference(start).inSeconds / (hours * 3600)).clamp(
+                      0,
+                      1,
+                    );
                 return SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: SizedBox(
@@ -261,11 +308,18 @@ class _GuideViewState extends State<GuideView> {
                         Row(
                           children: [
                             const SizedBox(width: 152, child: Text('频道')),
-                            for (int i = 0; i < 10; i++)
+                            for (int i = 0; i < (hours == 3 ? 6 : hours); i++)
                               SizedBox(
-                                width: width / 10,
+                                width: width / (hours == 3 ? 6 : hours),
                                 child: Text(
-                                  hm(s, start.add(Duration(minutes: i * 30))),
+                                  hm(
+                                    s,
+                                    start.add(
+                                      Duration(
+                                        minutes: i * (hours == 3 ? 30 : 60),
+                                      ),
+                                    ),
+                                  ),
                                   style: const TextStyle(
                                     fontSize: 12,
                                     color: Colors.white60,
