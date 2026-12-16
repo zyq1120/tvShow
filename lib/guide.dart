@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 
 import 'store.dart';
 import 'playback.dart';
@@ -24,6 +25,7 @@ class SearchPanel extends StatefulWidget {
 
 class _SearchPanelState extends State<SearchPanel> {
   String query = '';
+  int active = 0;
   @override
   Widget build(BuildContext context) => Dialog(
     backgroundColor: const Color(0xff18181d),
@@ -65,23 +67,59 @@ class _SearchPanelState extends State<SearchPanel> {
             children: [
               Padding(
                 padding: const EdgeInsets.all(14),
-                child: TextField(
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search),
-                    hintText: '搜索频道名或节目名',
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ),
-                  onChanged: (q) =>
-                      setState(() => query = q.trim().toLowerCase()),
-                  onSubmitted: (_) {
-                    if (results.isNotEmpty) {
-                      Navigator.pop(context, results.first.$1);
+                child: Focus(
+                  onKeyEvent: (_, event) {
+                    if (event is! KeyDownEvent || results.isEmpty) {
+                      return KeyEventResult.ignored;
                     }
+                    if (event.logicalKey == LogicalKeyboardKey.enter ||
+                        event.logicalKey == LogicalKeyboardKey.numpadEnter ||
+                        event.logicalKey == LogicalKeyboardKey.select) {
+                      Navigator.pop(
+                        context,
+                        results[active.clamp(0, results.length - 1)].$1,
+                      );
+                      return KeyEventResult.handled;
+                    }
+                    if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+                        event.logicalKey == LogicalKeyboardKey.arrowUp) {
+                      setState(
+                        () => active =
+                            (active +
+                                (event.logicalKey ==
+                                        LogicalKeyboardKey.arrowDown
+                                    ? 1
+                                    : -1) +
+                                results.length) %
+                            results.length,
+                      );
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
                   },
+                  child: TextField(
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search),
+                      hintText: '搜索频道名或节目名',
+                      suffixIcon: IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ),
+                    onChanged: (q) => setState(() {
+                      query = q.trim().toLowerCase();
+                      active = 0;
+                    }),
+                    onSubmitted: (_) {
+                      if (results.isNotEmpty) {
+                        Navigator.pop(
+                          context,
+                          results[active.clamp(0, results.length - 1)].$1,
+                        );
+                      }
+                    },
+                  ),
                 ),
               ),
               Expanded(
@@ -96,6 +134,11 @@ class _SearchPanelState extends State<SearchPanel> {
                         itemBuilder: (context, i) {
                           final (c, desc) = results[i];
                           return ListTile(
+                            selected: i == active,
+                            selectedTileColor: Theme.of(context)
+                                .colorScheme
+                                .primary
+                                .withValues(alpha: .18),
                             leading: Icon(
                               store.isFavorite(c) ? Icons.star : Icons.live_tv,
                             ),
