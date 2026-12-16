@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:tv_show/store.dart';
 
@@ -63,7 +65,27 @@ class _PlayerPageState extends State<_PlayerPage> {
   final focus = FocusNode();
   Timer? hide, jump, clock;
   String digits = '';
-  bool visible = true, muted = false;
+  bool visible = true, muted = false, floating = false;
+  static const floatingWindow = MethodChannel('tv_show/picture_in_picture');
+  bool get canFloat => !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+
+  Future<void> toggleFloating() async {
+    try {
+      await floatingWindow.invokeMethod<bool>('setEnabled', !floating);
+      if (mounted) setState(() => floating = !floating);
+    } on PlatformException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message ?? '无法切换画中画')));
+      }
+    } on MissingPluginException {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('当前系统不支持画中画')));
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -76,6 +98,13 @@ class _PlayerPageState extends State<_PlayerPage> {
 
   @override
   void dispose() {
+    if (floating && canFloat) {
+      unawaited(
+        floatingWindow
+            .invokeMethod<bool>('setEnabled', false)
+            .catchError((_) => false),
+      );
+    }
     if (identical(_activePlayer, this)) _activePlayer = null;
     hide?.cancel();
     jump?.cancel();
@@ -176,6 +205,8 @@ class _PlayerPageState extends State<_PlayerPage> {
     } else if (key == LogicalKeyboardKey.mediaPlayPause) {
       stream.currentState?.toggle();
       _show();
+    } else if (key == LogicalKeyboardKey.keyP && canFloat) {
+      unawaited(toggleFloating());
     } else if (key == LogicalKeyboardKey.keyM) {
       setState(() => muted = !muted);
       _show();
@@ -338,6 +369,23 @@ class _PlayerPageState extends State<_PlayerPage> {
                                     color: favorite ? Colors.redAccent : null,
                                   ),
                                 ),
+                                if (canFloat)
+                                  Tooltip(
+                                    message: floating ? '退出画中画' : '画中画',
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: toggleFloating,
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: Icon(
+                                          floating
+                                              ? Icons.picture_in_picture_alt
+                                              : Icons
+                                                    .picture_in_picture_alt_outlined,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 IconButton(
                                   tooltip: '频道列表',
                                   onPressed: _drawer,
@@ -352,6 +400,7 @@ class _PlayerPageState extends State<_PlayerPage> {
                             top: top ? 50 : null,
                             bottom: top ? null : 54,
                             child: Column(
+                              mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: right
                                   ? CrossAxisAlignment.end
                                   : CrossAxisAlignment.start,
@@ -445,8 +494,10 @@ class _PlayerPageState extends State<_PlayerPage> {
                               ],
                             ),
                           ),
-                          Align(
-                            alignment: Alignment.bottomCenter,
+                          Positioned(
+                            bottom: 0,
+                            left: 0,
+                            right: 0,
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                               children: [
