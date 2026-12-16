@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tv_show/store.dart';
 
-import 'guide.dart' show SearchPanel;
+import 'guide.dart' show SearchPanel, hm;
 import 'player/routing.dart';
 import 'player/stream.dart';
 export 'player/stream.dart' show warmup, stopWarmup;
@@ -568,6 +568,44 @@ class _DrawerState extends State<_Drawer> {
                       onPressed: () => Navigator.pop(context),
                     ),
                   ),
+                  if (channels.isNotEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      color: Colors.white10,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '节目单 · ${channels[index].name}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 6),
+                          for (final p
+                              in widget.store
+                                  .guide(channels[index])
+                                  .where((p) => p.end.isAfter(DateTime.now()))
+                                  .take(3))
+                            Text(
+                              '${hm(widget.store, p.start)}  ${p.title}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                height: 1.6,
+                              ),
+                            ),
+                          if (widget.store.guide(channels[index]).isEmpty)
+                            const Text(
+                              '暂无节目单',
+                              style: TextStyle(color: Colors.white54),
+                            ),
+                        ],
+                      ),
+                    ),
                   Expanded(
                     child: ListView.builder(
                       controller: scroll,
