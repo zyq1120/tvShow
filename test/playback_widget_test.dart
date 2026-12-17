@@ -37,6 +37,13 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
       expect(find.text('频道列表'), findsOneWidget);
+      final drawer = tester.widget<Material>(
+        find.byKey(const ValueKey('channel-drawer')),
+      );
+      expect(
+        (drawer.shape! as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(24),
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pumpAndSettle();
       expect(find.text('频道列表'), findsNothing);

@@ -189,14 +189,14 @@ class _SettingsViewState extends State<SettingsView> {
         children: [
           Text(
             title,
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
           ),
           if (detail != null && detail.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 detail,
-                style: const TextStyle(color: Colors.white60, fontSize: 13),
+                style: const TextStyle(color: Colors.white60, fontSize: 11),
               ),
             ),
         ],
@@ -267,9 +267,9 @@ class _SettingsViewState extends State<SettingsView> {
         Text(
           title,
           style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: Theme.of(context).colorScheme.primary,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: Colors.white70,
           ),
         ),
         const SizedBox(height: 4),
@@ -348,152 +348,198 @@ class _SettingsViewState extends State<SettingsView> {
                       24: '每天',
                     }),
                 ]),
-                section('EPG 节目单源', [
-                  row(
-                    'XMLTV 节目单源',
-                    s.epgError ??
-                        (source.epg.isEmpty ? '使用内置节目单源' : source.epg),
-                    button('重新加载', s.reloadEpg),
-                  ),
-                  toggle('节目单时区校正', 'beijing', '按北京时间显示，关闭后使用本地时间'),
-                ]),
-                section('解码与播放', [
-                  options('视频解码', 'hwDecode', {'硬解': '硬解', '软解': '软解'}),
-                  options('画面比例', 'aspect', {
-                    for (final v in ['16:9', '4:3', '全屏拉伸', '原始比例']) v: v,
-                  }),
-                  options('信息卡位置', 'infoPosition', {
-                    'bl': '左下',
-                    'br': '右下',
-                    'tl': '左上',
-                    'tr': '右上',
-                  }),
-                  toggle('低延迟模式', 'lowLatency', '缩短直播缓冲时间'),
-                  row(
-                    '播放缓冲',
-                    '${buffer.toStringAsFixed(1)} 秒',
-                    SizedBox(
-                      width: 320,
-                      child: Slider(
-                        value: buffer,
-                        max: 10,
-                        divisions: 20,
-                        label: '$buffer 秒',
-                        onChanged: (v) => s.set('buffer', v),
-                      ),
-                    ),
-                  ),
-                  toggle('自动切换线路', 'autoLine', '播放失败时尝试备用线路'),
-                  toggle('收藏频道预缓冲', 'prewarmFavs', '打开收藏时预先加载频道，可能增加流量消耗'),
-                ]),
-                section('线路与 DNS', [
-                  toggle('允许组播', 'multicast', '接收 IPTV 专网的 UDP / RTP 线路'),
-                  field('自定义 DNS', 'dns', '填写 DNS 服务器 IP，留空使用系统默认'),
-                  row(
-                    '频道测速排序',
-                    p == null
-                        ? '已探测 ${s.pings.length} 个频道 · 按首条线路耗时排序'
-                        : '测速中 ${(100 * p).round()}%',
-                    actions([
-                      button(
-                        '开始测速',
-                        p == null && s.channels.isNotEmpty ? s.speedTest : null,
-                      ),
-                      button('恢复默认', p == null ? s.resetOrder : null),
-                    ]),
-                  ),
-                  if (p != null) LinearProgressIndicator(value: p),
-                ]),
-                section('启动与续播', [
-                  if (Platform.isAndroid)
-                    toggle('开机自启', 'autoStart', '需系统允许后台启动'),
-                  field('默认频道', 'defaultChannel', '填写完整频道名，留空取消默认频道'),
-                  toggle('断点续播', 'resume', '记录最近观看的频道，点播内容可恢复进度'),
-                ]),
-                section('本机数据', [
-                  row(
-                    '我的收藏',
-                    '${s.favorites.length} 个频道',
-                    button(
-                      '清空收藏',
-                      s.favorites.isEmpty
-                          ? null
-                          : () async {
-                              if (await confirm('清空收藏？', '此操作无法撤销。')) {
-                                s.clearFavorites();
-                              }
-                            },
-                    ),
-                  ),
-                  row(
-                    '观看记录',
-                    '${s.recent.length} 个频道',
-                    button(
-                      '清空记录',
-                      s.recent.isEmpty
-                          ? null
-                          : () async {
-                              if (await confirm('清空记录？', '此操作无法撤销。')) {
-                                s.clearRecent();
-                              }
-                            },
-                    ),
-                  ),
-                  row(
-                    '配置迁移',
-                    '在设备间迁移订阅、收藏、设置与观看记录',
-                    actions([
-                      button('导出', () async {
-                        if (await confirm('复制配置码？', '配置可能包含私人订阅地址，请妥善保管。')) {
-                          await Clipboard.setData(
-                            ClipboardData(text: s.exportConfig()),
-                          );
-                          notify('配置码已复制');
-                        }
-                      }),
-                      button('导入', () async {
-                        final code = await edit(
-                          '导入配置',
-                          {'配置码': ''},
-                          multiline: true,
-                          action: '导入并覆盖',
-                          hint: '将替换本机配置，请仅导入可信来源的配置码。',
-                        );
-                        if (code == null) return;
-                        await s.importConfig(code.first);
-                        if (Platform.isAndroid) {
-                          await startup.invokeMethod<void>(
-                            'setEnabled',
-                            s.settings['autoStart'],
-                          );
-                        }
-                        notify('配置已导入');
-                      }),
-                    ]),
-                  ),
-                  row(
-                    '首帧预览',
-                    '重新抓取频道画面',
-                    button('刷新预览', () {
-                      s.refreshFrames();
-                      notify('已请求刷新预览');
-                    }),
-                  ),
-                  FutureBuilder<PackageInfo>(
-                    future: version,
-                    builder: (ctx, snap) => row(
-                      'APTV 版本',
-                      null,
-                      Text(
-                        snap.hasData
-                            ? '${snap.data!.version} (${snap.data!.buildNumber})'
-                            : snap.hasError
-                            ? '读取失败'
-                            : '…',
-                      ),
-                    ),
-                  ),
-                ]),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = constraints.maxWidth >= 850
+                        ? (constraints.maxWidth - 16) / 2
+                        : constraints.maxWidth;
+                    return Wrap(
+                      spacing: 16,
+                      children: [
+                        for (final sectionWidget in <Widget>[
+                          section('EPG 节目单源', [
+                            row(
+                              'XMLTV 节目单源',
+                              s.epgError ??
+                                  (source.epg.isEmpty
+                                      ? '使用内置节目单源'
+                                      : source.epg),
+                              button('重新加载', s.reloadEpg),
+                            ),
+                            toggle('节目单时区校正', 'beijing', '按北京时间显示，关闭后使用本地时间'),
+                          ]),
+                          section('解码与渲染', [
+                            options('硬件解码', 'hwDecode', {
+                              '硬解': '硬解',
+                              '软解': '软解',
+                            }),
+                            options('画面比例', 'aspect', {
+                              for (final v in ['16:9', '4:3', '全屏拉伸', '原始比例'])
+                                v: v,
+                            }),
+                          ]),
+                          section('网络与播放', [
+                            toggle('低延迟模式', 'lowLatency', '缩短直播缓冲时间'),
+                            row(
+                              '播放缓冲',
+                              '${buffer.toStringAsFixed(1)} 秒',
+                              SizedBox(
+                                width: 320,
+                                child: Slider(
+                                  value: buffer,
+                                  max: 10,
+                                  divisions: 20,
+                                  label: '$buffer 秒',
+                                  onChanged: (v) => s.set('buffer', v),
+                                ),
+                              ),
+                            ),
+                            toggle('自动切换线路', 'autoLine', '播放失败时尝试备用线路'),
+                          ]),
+                          section('线路与 DNS', [
+                            toggle(
+                              '允许组播',
+                              'multicast',
+                              '接收 IPTV 专网的 UDP / RTP 线路',
+                            ),
+                            field('自定义 DNS', 'dns', '填写 DNS 服务器 IP，留空使用系统默认'),
+                            row(
+                              '频道测速排序',
+                              p == null
+                                  ? '已探测 ${s.pings.length} 个频道 · 按首条线路耗时排序'
+                                  : '测速中 ${(100 * p).round()}%',
+                              actions([
+                                button(
+                                  '开始测速',
+                                  p == null && s.channels.isNotEmpty
+                                      ? s.speedTest
+                                      : null,
+                                ),
+                                button('恢复默认', p == null ? s.resetOrder : null),
+                              ]),
+                            ),
+                            if (p != null) LinearProgressIndicator(value: p),
+                          ]),
+                          section('启动与续播', [
+                            if (Platform.isAndroid)
+                              toggle('开机自启', 'autoStart', '需系统允许后台启动'),
+                            field('默认频道', 'defaultChannel', '填写完整频道名，留空取消默认频道'),
+                            toggle('断点续播', 'resume', '记录最近观看的频道，点播内容可恢复进度'),
+                          ]),
+                          section('播放页', [
+                            options('信息卡位置', 'infoPosition', {
+                              'bl': '左下',
+                              'br': '右下',
+                              'tl': '左上',
+                              'tr': '右上',
+                            }),
+                          ]),
+                          section('收藏预缓冲', [
+                            toggle(
+                              '收藏频道预缓冲',
+                              'prewarmFavs',
+                              '打开收藏时预先加载频道，可能增加流量消耗',
+                            ),
+                          ]),
+                          section('本机数据', [
+                            row(
+                              '我的收藏',
+                              '${s.favorites.length} 个频道',
+                              button(
+                                '清空收藏',
+                                s.favorites.isEmpty
+                                    ? null
+                                    : () async {
+                                        if (await confirm(
+                                          '清空收藏？',
+                                          '此操作无法撤销。',
+                                        )) {
+                                          s.clearFavorites();
+                                        }
+                                      },
+                              ),
+                            ),
+                            row(
+                              '观看记录',
+                              '${s.recent.length} 个频道',
+                              button(
+                                '清空记录',
+                                s.recent.isEmpty
+                                    ? null
+                                    : () async {
+                                        if (await confirm(
+                                          '清空记录？',
+                                          '此操作无法撤销。',
+                                        )) {
+                                          s.clearRecent();
+                                        }
+                                      },
+                              ),
+                            ),
+                            row(
+                              '配置迁移',
+                              '在设备间迁移订阅、收藏、设置与观看记录',
+                              actions([
+                                button('导出', () async {
+                                  if (await confirm(
+                                    '复制配置码？',
+                                    '配置可能包含私人订阅地址，请妥善保管。',
+                                  )) {
+                                    await Clipboard.setData(
+                                      ClipboardData(text: s.exportConfig()),
+                                    );
+                                    notify('配置码已复制');
+                                  }
+                                }),
+                                button('导入', () async {
+                                  final code = await edit(
+                                    '导入配置',
+                                    {'配置码': ''},
+                                    multiline: true,
+                                    action: '导入并覆盖',
+                                    hint: '将替换本机配置，请仅导入可信来源的配置码。',
+                                  );
+                                  if (code == null) return;
+                                  await s.importConfig(code.first);
+                                  if (Platform.isAndroid) {
+                                    await startup.invokeMethod<void>(
+                                      'setEnabled',
+                                      s.settings['autoStart'],
+                                    );
+                                  }
+                                  notify('配置已导入');
+                                }),
+                              ]),
+                            ),
+                            row(
+                              '首帧预览',
+                              '重新抓取频道画面',
+                              button('刷新预览', () {
+                                s.refreshFrames();
+                                notify('已请求刷新预览');
+                              }),
+                            ),
+                            FutureBuilder<PackageInfo>(
+                              future: version,
+                              builder: (ctx, snap) => row(
+                                'APTV 版本',
+                                null,
+                                Text(
+                                  snap.hasData
+                                      ? '${snap.data!.version} (${snap.data!.buildNumber})'
+                                      : snap.hasError
+                                      ? '读取失败'
+                                      : '…',
+                                ),
+                              ),
+                            ),
+                          ]),
+                        ])
+                          SizedBox(width: width, child: sectionWidget),
+                      ],
+                    );
+                  },
+                ),
               ],
             ),
           ),

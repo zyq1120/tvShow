@@ -775,141 +775,165 @@ class _DrawerState extends State<_Drawer> {
   Widget build(BuildContext context) {
     return Align(
       alignment: Alignment.centerLeft,
-      child: Material(
-        color: const Color(0xF51A1C21),
-        child: SafeArea(
-          child: SizedBox(
-            width: 360,
-            child: Focus(
-              autofocus: true,
-              onKeyEvent: (_, event) {
-                if (event is KeyUpEvent) return KeyEventResult.ignored;
-                final k = event.logicalKey;
-                if ([
-                  LogicalKeyboardKey.arrowLeft,
-                  LogicalKeyboardKey.backspace,
-                  LogicalKeyboardKey.escape,
-                ].contains(k)) {
-                  Navigator.pop(context);
-                } else if (channels.isEmpty) {
-                  return KeyEventResult.ignored;
-                } else if ([
-                  LogicalKeyboardKey.enter,
-                  LogicalKeyboardKey.space,
-                  LogicalKeyboardKey.select,
-                  LogicalKeyboardKey.numpadEnter,
-                ].contains(k)) {
-                  Navigator.pop(context, channels[index]);
-                } else if ([
-                  LogicalKeyboardKey.arrowUp,
-                  LogicalKeyboardKey.pageUp,
-                  LogicalKeyboardKey.arrowDown,
-                  LogicalKeyboardKey.pageDown,
-                ].contains(k)) {
-                  setState(
-                    () => index =
-                        (index +
-                            ([
-                                  LogicalKeyboardKey.arrowUp,
-                                  LogicalKeyboardKey.pageUp,
-                                ].contains(k)
-                                ? -1
-                                : 1)) %
-                        channels.length,
-                  );
-                  scroll.jumpTo(
-                    (index * 68 - scroll.position.viewportDimension / 2 + 34)
-                        .clamp(0.0, scroll.position.maxScrollExtent),
-                  );
-                } else {
-                  return KeyEventResult.ignored;
-                }
-                return KeyEventResult.handled;
-              },
-              child: Column(
-                children: [
-                  ListTile(
-                    title: const Text('频道列表'),
-                    subtitle: Text('收藏优先  ·  ${channels.length} 个频道'),
-                    trailing: CloseButton(
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ),
-                  if (channels.isNotEmpty)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Material(
+          key: const ValueKey('channel-drawer'),
+          color: const Color(0xF51A1C21),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: const BorderSide(color: Colors.white12),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: SafeArea(
+            child: SizedBox(
+              width: 360,
+              child: Focus(
+                autofocus: true,
+                onKeyEvent: (_, event) {
+                  if (event is KeyUpEvent) return KeyEventResult.ignored;
+                  final k = event.logicalKey;
+                  if ([
+                    LogicalKeyboardKey.arrowLeft,
+                    LogicalKeyboardKey.backspace,
+                    LogicalKeyboardKey.escape,
+                  ].contains(k)) {
+                    Navigator.pop(context);
+                  } else if (channels.isEmpty) {
+                    return KeyEventResult.ignored;
+                  } else if ([
+                    LogicalKeyboardKey.enter,
+                    LogicalKeyboardKey.space,
+                    LogicalKeyboardKey.select,
+                    LogicalKeyboardKey.numpadEnter,
+                  ].contains(k)) {
+                    Navigator.pop(context, channels[index]);
+                  } else if ([
+                    LogicalKeyboardKey.arrowUp,
+                    LogicalKeyboardKey.pageUp,
+                    LogicalKeyboardKey.arrowDown,
+                    LogicalKeyboardKey.pageDown,
+                  ].contains(k)) {
+                    setState(
+                      () => index =
+                          (index +
+                              ([
+                                    LogicalKeyboardKey.arrowUp,
+                                    LogicalKeyboardKey.pageUp,
+                                  ].contains(k)
+                                  ? -1
+                                  : 1)) %
+                          channels.length,
+                    );
+                    scroll.jumpTo(
+                      (index * 68 - scroll.position.viewportDimension / 2 + 34)
+                          .clamp(0.0, scroll.position.maxScrollExtent),
+                    );
+                  } else {
+                    return KeyEventResult.ignored;
+                  }
+                  return KeyEventResult.handled;
+                },
+                child: Column(
+                  children: [
+                    ListTile(
+                      title: const Text('频道列表'),
+                      subtitle: Text('收藏优先  ·  ${channels.length} 个频道'),
+                      trailing: CloseButton(
+                        onPressed: () => Navigator.pop(context),
                       ),
-                      color: Colors.white10,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '节目单 · ${channels[index].name}',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          const SizedBox(height: 6),
-                          for (final p
-                              in widget.store
-                                  .guide(channels[index])
-                                  .where((p) => p.end.isAfter(DateTime.now()))
-                                  .take(3))
+                    ),
+                    if (channels.isNotEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        color: Colors.white10,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              '${hm(widget.store, p.start)}  ${p.title}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              '节目单 · ${channels[index].name}',
                               style: const TextStyle(
-                                color: Colors.white70,
-                                height: 1.6,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
-                          if (widget.store.guide(channels[index]).isEmpty)
-                            const Text(
-                              '暂无节目单',
-                              style: TextStyle(color: Colors.white54),
+                            const SizedBox(height: 6),
+                            for (final p
+                                in widget.store
+                                    .guide(channels[index])
+                                    .where((p) => p.end.isAfter(DateTime.now()))
+                                    .take(3))
+                              Text(
+                                '${hm(widget.store, p.start)}  ${p.title}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  height: 1.6,
+                                ),
+                              ),
+                            if (widget.store.guide(channels[index]).isEmpty)
+                              const Text(
+                                '暂无节目单',
+                                style: TextStyle(color: Colors.white54),
+                              ),
+                          ],
+                        ),
+                      ),
+                    Expanded(
+                      child: ListView.builder(
+                        controller: scroll,
+                        itemCount: channels.length,
+                        itemExtent: 68,
+                        itemBuilder: (context, i) {
+                          final c = channels[i];
+                          return Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+                            child: ListTile(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                                side: BorderSide(
+                                  color: i == index
+                                      ? Theme.of(context).colorScheme.primary
+                                            .withValues(alpha: .6)
+                                      : Colors.white12,
+                                ),
+                              ),
+                              tileColor: Colors.white.withValues(alpha: .05),
+                              selected: i == index,
+                              selectedTileColor: Theme.of(context)
+                                  .colorScheme
+                                  .primary
+                                  .withValues(alpha: .17),
+                              leading: Icon(
+                                widget.store.isFavorite(c)
+                                    ? Icons.favorite
+                                    : Icons.live_tv_outlined,
+                              ),
+                              title: Text(
+                                c.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                widget.store.current(c)?.title ?? c.group,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: c.name == widget.current.name
+                                  ? const Icon(Icons.equalizer)
+                                  : null,
+                              onTap: () => Navigator.pop(context, c),
                             ),
-                        ],
+                          );
+                        },
                       ),
                     ),
-                  Expanded(
-                    child: ListView.builder(
-                      controller: scroll,
-                      itemCount: channels.length,
-                      itemExtent: 68,
-                      itemBuilder: (context, i) {
-                        final c = channels[i];
-                        return ListTile(
-                          selected: i == index,
-                          selectedTileColor: Theme.of(context)
-                              .colorScheme
-                              .primary
-                              .withValues(alpha: .17),
-                          leading: Icon(
-                            widget.store.isFavorite(c)
-                                ? Icons.favorite
-                                : Icons.live_tv_outlined,
-                          ),
-                          title: Text(
-                            c.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            widget.store.current(c)?.title ?? c.group,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: c.name == widget.current.name
-                              ? const Icon(Icons.equalizer)
-                              : null,
-                          onTap: () => Navigator.pop(context, c),
-                        );
-                      },
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
