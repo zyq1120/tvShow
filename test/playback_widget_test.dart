@@ -37,6 +37,8 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
       expect(find.text('频道列表'), findsOneWidget);
+      expect(find.byKey(const ValueKey('drawer-epg-panel')), findsOneWidget);
+      expect(find.text('卫视 · 节目单'), findsOneWidget);
       final drawer = tester.widget<Material>(
         find.byKey(const ValueKey('channel-drawer')),
       );
