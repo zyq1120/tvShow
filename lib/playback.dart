@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart'
@@ -259,6 +260,19 @@ class _PlayerPageState extends State<_PlayerPage> {
     }
   }
 
+  Widget _infoChip(String text) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: Colors.white10,
+      border: Border.all(color: Colors.white24),
+      borderRadius: BorderRadius.circular(99),
+    ),
+    child: Text(
+      text,
+      style: const TextStyle(fontSize: 11, color: Colors.white70),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final current = stream.currentState;
@@ -404,103 +418,253 @@ class _PlayerPageState extends State<_PlayerPage> {
                             ),
                           ),
                           Positioned(
-                            left: 8,
-                            right: 8,
-                            top: top ? 50 : null,
-                            bottom: top ? null : 54,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: right
-                                  ? CrossAxisAlignment.end
-                                  : CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  [
-                                    channel.group,
-                                    if (program != null) program.title,
-                                    if (current?.line != null)
-                                      Uri.tryParse(channel.urls[current!.line!])
-                                              ?.host ??
-                                          '',
-                                  ].join('   ·   '),
-                                  overflow: TextOverflow.ellipsis,
-                                  maxLines: 1,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    shadows: [Shadow(blurRadius: 4)],
-                                  ),
+                            left: right ? null : 22,
+                            right: right ? 22 : null,
+                            top: top ? 70 : null,
+                            bottom: top ? null : 58,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(28),
+                              child: BackdropFilter(
+                                filter: ImageFilter.blur(
+                                  sigmaX: 28,
+                                  sigmaY: 28,
                                 ),
-                                if (program != null) ...[
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    '直播中  ${hm(store, program.start)} – ${hm(store, program.end)}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.white70,
+                                child: Container(
+                                  key: const ValueKey(
+                                    'player-information-card',
+                                  ),
+                                  width:
+                                      (MediaQuery.sizeOf(context).width * .46)
+                                          .clamp(280.0, 560.0),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 22,
+                                    vertical: 20,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(28),
+                                    border: Border.all(color: Colors.white24),
+                                    gradient: const LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        Color(0x66ffffff),
+                                        Color(0x33111118),
+                                        Color(0x44ffffff),
+                                      ],
                                     ),
                                   ),
-                                  const SizedBox(height: 6),
-                                  SizedBox(
-                                    width: 300,
-                                    child: LinearProgressIndicator(
-                                      value:
-                                          (DateTime.now()
-                                                      .difference(program.start)
-                                                      .inMilliseconds /
-                                                  program.end
-                                                      .difference(program.start)
-                                                      .inMilliseconds)
-                                              .clamp(0.0, 1.0),
-                                      minHeight: 3,
-                                    ),
-                                  ),
-                                  for (final next
-                                      in store
-                                          .guide(channel)
-                                          .where(
-                                            (p) =>
-                                                p.start.isAfter(DateTime.now()),
-                                          )
-                                          .take(2))
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 5),
-                                      child: Text(
-                                        '${hm(store, next.start)}  ${next.title}',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.white70,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          if (channel.logo.isNotEmpty) ...[
+                                            Container(
+                                              width: 84,
+                                              height: 52,
+                                              decoration: BoxDecoration(
+                                                color: Colors.white10,
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                              ),
+                                              child: Image.network(
+                                                channel.logo,
+                                                fit: BoxFit.contain,
+                                                errorBuilder: (_, _, _) =>
+                                                    const Icon(Icons.live_tv),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 16),
+                                          ],
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  channel.name,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 21,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                  channel.group,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    color: Colors.white60,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        children: [
+                                          _infoChip('直播'),
+                                          if (channel.urls.isNotEmpty)
+                                            _infoChip(
+                                              Uri.tryParse(channel.urls.first)
+                                                      ?.scheme
+                                                      .toUpperCase() ??
+                                                  '网络',
+                                            ),
+                                          if (current?.line != null &&
+                                              current!.timings.containsKey(
+                                                current.line,
+                                              ))
+                                            _infoChip(
+                                              current.timings[current.line] ==
+                                                      null
+                                                  ? '线路探测失败'
+                                                  : '线路探测 ${current.timings[current.line]}ms',
+                                            ),
+                                        ],
+                                      ),
+                                      const Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          vertical: 12,
+                                        ),
+                                        child: Divider(
+                                          height: 1,
+                                          color: Colors.white24,
                                         ),
                                       ),
-                                    ),
-                                ],
-                                SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: Row(
-                                    children: [
-                                      for (
-                                        var i = 0;
-                                        i < channel.urls.length;
-                                        i++
-                                      )
-                                        TextButton(
-                                          style: TextButton.styleFrom(
-                                            backgroundColor: current?.line == i
-                                                ? color.withValues(alpha: .35)
-                                                : Colors.black54,
-                                            foregroundColor: Colors.white,
+                                      if (program == null)
+                                        const Text(
+                                          '暂无该频道的节目单',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.white54,
                                           ),
-                                          onPressed: () {
-                                            current?.select(i);
-                                            _show();
-                                          },
-                                          child: Text(
-                                            '线路 ${i + 1}${current?.timings.containsKey(i) == true ? ' · ${current?.timings[i] == null ? '超时' : '${current?.timings[i]}ms'}' : ''}',
+                                        )
+                                      else ...[
+                                        Row(
+                                          children: [
+                                            const Text(
+                                              '直播中',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: Colors.white70,
+                                              ),
+                                            ),
+                                            const Spacer(),
+                                            Text(
+                                              '${hm(store, program.start)} – ${hm(store, program.end)}',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Colors.white60,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          program.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
+                                        const SizedBox(height: 8),
+                                        LinearProgressIndicator(
+                                          value:
+                                              (DateTime.now()
+                                                          .difference(
+                                                            program.start,
+                                                          )
+                                                          .inMilliseconds /
+                                                      program.end
+                                                          .difference(
+                                                            program.start,
+                                                          )
+                                                          .inMilliseconds)
+                                                  .clamp(0.0, 1.0),
+                                          minHeight: 3,
+                                        ),
+                                        for (final next
+                                            in store
+                                                .guide(channel)
+                                                .where(
+                                                  (p) => p.start.isAfter(
+                                                    DateTime.now(),
+                                                  ),
+                                                )
+                                                .take(2))
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 5,
+                                            ),
+                                            child: Text(
+                                              '${hm(store, next.start)}  ${next.title}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Colors.white70,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                      if (channel.urls.isNotEmpty) ...[
+                                        const SizedBox(height: 12),
+                                        SingleChildScrollView(
+                                          scrollDirection: Axis.horizontal,
+                                          child: Row(
+                                            children: [
+                                              for (
+                                                var i = 0;
+                                                i < channel.urls.length;
+                                                i++
+                                              )
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        right: 8,
+                                                      ),
+                                                  child: TextButton(
+                                                    style: TextButton.styleFrom(
+                                                      backgroundColor:
+                                                          current?.line == i
+                                                          ? color.withValues(
+                                                              alpha: .35,
+                                                            )
+                                                          : Colors.white10,
+                                                      foregroundColor:
+                                                          Colors.white,
+                                                    ),
+                                                    onPressed: () {
+                                                      current?.select(i);
+                                                      _show();
+                                                    },
+                                                    child: Text(
+                                                      '线路 ${i + 1}${current?.timings.containsKey(i) == true ? ' · ${current?.timings[i] == null ? '超时' : '${current?.timings[i]}ms'}' : ''}',
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
-                              ],
+                              ),
                             ),
                           ),
                           Positioned(

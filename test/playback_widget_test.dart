@@ -33,7 +33,7 @@ void main() {
       expect(find.text('暂无线路'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
-      expect(find.text('卫视'), findsOneWidget);
+      expect(find.text('卫视'), findsNWidgets(2));
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
       expect(find.text('频道列表'), findsOneWidget);
@@ -47,10 +47,10 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('央视').last);
         await tester.pumpAndSettle();
-        expect(find.text('央视'), findsOneWidget);
+        expect(find.text('央视'), findsNWidgets(2));
         tuneOrPlay(home, store, store.channels.last);
         await tester.pumpAndSettle();
-        expect(find.text('卫视'), findsOneWidget);
+        expect(find.text('卫视'), findsNWidgets(2));
         expect(find.text('暂无线路', skipOffstage: false), findsOneWidget);
       }
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
