@@ -1002,144 +1002,140 @@ class _DrawerState extends State<_Drawer> {
                     ),
                   ),
                   const SizedBox(width: 16),
-                  Flexible(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 420),
-                      child: panel(
-                        key: const ValueKey('drawer-epg-panel'),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                selected == null
-                                    ? '节目单'
-                                    : '${selected.name} · 节目单',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
+                  SizedBox(
+                    width: (size.maxWidth - leftWidth - 16).clamp(0.0, 420.0),
+                    child: panel(
+                      key: const ValueKey('drawer-epg-panel'),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              selected == null
+                                  ? '节目单'
+                                  : '${selected.name} · 节目单',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
                               ),
-                              const SizedBox(height: 10),
-                              Expanded(
-                                child: shown.isEmpty
-                                    ? const Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          vertical: 20,
+                            ),
+                            const SizedBox(height: 10),
+                            Expanded(
+                              child: shown.isEmpty
+                                  ? const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        vertical: 20,
+                                      ),
+                                      child: Text(
+                                        '这个频道暂无节目单数据',
+                                        style: TextStyle(
+                                          color: Colors.white54,
+                                          fontSize: 12,
                                         ),
-                                        child: Text(
-                                          '这个频道暂无节目单数据',
-                                          style: TextStyle(
-                                            color: Colors.white54,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      )
-                                    : ListView.builder(
-                                        itemCount: shown.length,
-                                        itemBuilder: (context, i) {
-                                          final p = shown[i];
-                                          final live =
-                                              !now.isBefore(p.start) &&
-                                              now.isBefore(p.end);
-                                          final past = !p.end.isAfter(now);
-                                          return Opacity(
-                                            opacity: past ? .45 : 1,
-                                            child: Container(
-                                              margin: const EdgeInsets.only(
-                                                bottom: 8,
-                                              ),
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 13,
-                                                    vertical: 7,
-                                                  ),
-                                              decoration: BoxDecoration(
+                                      ),
+                                    )
+                                  : ListView.builder(
+                                      itemCount: shown.length,
+                                      itemBuilder: (context, i) {
+                                        final p = shown[i];
+                                        final live =
+                                            !now.isBefore(p.start) &&
+                                            now.isBefore(p.end);
+                                        final past = !p.end.isAfter(now);
+                                        return Opacity(
+                                          opacity: past ? .45 : 1,
+                                          child: Container(
+                                            margin: const EdgeInsets.only(
+                                              bottom: 8,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 13,
+                                              vertical: 7,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: live
+                                                  ? accent.withValues(
+                                                      alpha: .18,
+                                                    )
+                                                  : Colors.white.withValues(
+                                                      alpha: .04,
+                                                    ),
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              border: Border.all(
                                                 color: live
                                                     ? accent.withValues(
-                                                        alpha: .18,
+                                                        alpha: .5,
                                                       )
-                                                    : Colors.white.withValues(
-                                                        alpha: .04,
-                                                      ),
-                                                borderRadius:
-                                                    BorderRadius.circular(14),
-                                                border: Border.all(
-                                                  color: live
-                                                      ? accent.withValues(
-                                                          alpha: .5,
-                                                        )
-                                                      : Colors.white10,
-                                                ),
-                                              ),
-                                              child: Row(
-                                                children: [
-                                                  Text(
-                                                    '${hm(widget.store, p.start)} – ${hm(widget.store, p.end)}',
-                                                    style: const TextStyle(
-                                                      fontSize: 11,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      color: Colors.white60,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 10),
-                                                  Expanded(
-                                                    child: Text(
-                                                      p.title,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                        fontSize: 12,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color: Colors.white,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 8,
-                                                          vertical: 2,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color: live
-                                                          ? accent
-                                                          : Colors.white10,
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            99,
-                                                          ),
-                                                    ),
-                                                    child: Text(
-                                                      live
-                                                          ? '正在播'
-                                                          : past
-                                                          ? '已播'
-                                                          : '未开始',
-                                                      style: const TextStyle(
-                                                        fontSize: 10,
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                        color: Colors.white70,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
+                                                    : Colors.white10,
                                               ),
                                             ),
-                                          );
-                                        },
-                                      ),
-                              ),
-                            ],
-                          ),
+                                            child: Row(
+                                              children: [
+                                                Text(
+                                                  '${hm(widget.store, p.start)} – ${hm(widget.store, p.end)}',
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: Colors.white60,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Text(
+                                                    p.title,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: Colors.white,
+                                                    ),
+                                                  ),
+                                                ),
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 2,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: live
+                                                        ? accent
+                                                        : Colors.white10,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          99,
+                                                        ),
+                                                  ),
+                                                  child: Text(
+                                                    live
+                                                        ? '正在播'
+                                                        : past
+                                                        ? '已播'
+                                                        : '未开始',
+                                                    style: const TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color: Colors.white70,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
