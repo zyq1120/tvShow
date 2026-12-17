@@ -178,6 +178,7 @@ class ChannelGridState extends State<ChannelGrid> {
             const SizedBox(height: 10),
             Expanded(
               child: ListView.builder(
+                clipBehavior: Clip.none,
                 controller: scroll,
                 itemCount: rows.length,
                 itemExtent: stride,
@@ -283,11 +284,14 @@ class _ChannelCardState extends State<ChannelCard> {
           decoration: BoxDecoration(
             borderRadius: radius,
             color: Colors.white10,
+            boxShadow: ifSelected(selected, accent),
+          ),
+          foregroundDecoration: BoxDecoration(
+            borderRadius: radius,
             border: Border.all(
               color: selected ? accent : Colors.white12,
               width: selected ? 2 : 1,
             ),
-            boxShadow: ifSelected(selected, accent),
           ),
           child: Stack(
             fit: StackFit.expand,
