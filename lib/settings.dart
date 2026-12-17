@@ -232,16 +232,48 @@ class _SettingsViewState extends State<SettingsView> {
   );
   Widget options(String title, String key, Map<Object, String> choices) => row(
     title,
-    null,
-    actions([
-      for (final item in choices.entries)
-        ChoiceChip(
-          showCheckmark: false,
-          label: Text(item.value),
-          selected: s.settings[key] == item.key,
-          onSelected: (_) => run(() => setting(key, item.key)),
-        ),
-    ]),
+    choices[s.settings[key]] == null ? null : '当前：${choices[s.settings[key]]}',
+    Container(
+      key: ValueKey('setting-segment-$key'),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: .06),
+        border: Border.all(color: Colors.white10),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final item in choices.entries)
+            TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                backgroundColor: s.settings[key] == item.key
+                    ? Theme.of(context).colorScheme.primary
+                    : Colors.transparent,
+                foregroundColor: s.settings[key] == item.key
+                    ? Colors.white
+                    : Colors.white60,
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              onPressed: () => run(() => setting(key, item.key)),
+              child: Text(item.value),
+            ),
+        ],
+      ),
+    ),
   );
   Widget field(String title, String key, String hint) => row(
     title,
