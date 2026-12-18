@@ -387,13 +387,32 @@ class _GuideViewState extends State<GuideView> {
                                         child: TextButton(
                                           onPressed: () =>
                                               playChannel(context, s, c),
-                                          child: Text(
-                                            c.name,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                            ),
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                c.name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                s.current(c)?.title ?? '暂无节目',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: Colors.white54,
+                                                  fontSize: 11,
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
                                       ),
@@ -446,14 +465,25 @@ class _GuideViewState extends State<GuideView> {
     final past = !p.end.isAfter(now), future = p.start.isAfter(now);
     final marked = s.reminded(c, p);
     final label = '${hm(s, p.start)}–${hm(s, p.end)}  ${p.title}';
+    void toggleReminder() {
+      s.toggleReminder(c, p);
+      setState(() {});
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(marked ? '已取消提醒' : '已预约 · $label')),
+        );
+    }
+
+    final accent = Theme.of(context).colorScheme.primary;
     return Tooltip(
-      message: label,
+      message: future ? '$label · 右键预约' : label,
       child: Material(
         color: past
             ? Colors.white10
             : future
             ? const Color(0xff292a30)
-            : Theme.of(context).colorScheme.primary.withValues(alpha: .65),
+            : accent.withValues(alpha: .45),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(9),
           side: BorderSide(
@@ -461,31 +491,97 @@ class _GuideViewState extends State<GuideView> {
             width: 1.5,
           ),
         ),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () {
-            if (!future) {
-              playChannel(context, s, c);
-              return;
-            }
-            s.toggleReminder(c, p);
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(
-                SnackBar(content: Text(marked ? '已取消提醒' : '已预约 · $label')),
+          onTap: () => playChannel(context, s, c),
+          onSecondaryTap: future ? toggleReminder : null,
+          onLongPress: future ? toggleReminder : null,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              if (box.maxWidth < 36) {
+                return const Center(
+                  child: Icon(Icons.circle, size: 5, color: Colors.white70),
+                );
+              }
+              return Stack(
+                children: [
+                  if (!past && !future)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: LinearProgressIndicator(
+                        minHeight: 3,
+                        value:
+                            (now.difference(p.start).inMilliseconds /
+                                    p.end.difference(p.start).inMilliseconds)
+                                .clamp(0.0, 1.0),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(7, 6, 7, 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          p.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: past ? Colors.white38 : Colors.white,
+                          ),
+                        ),
+                        if (box.maxWidth >= 75) ...[
+                          const SizedBox(height: 3),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  hm(s, p.start),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.clip,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: past
+                                        ? Colors.white38
+                                        : Colors.white60,
+                                  ),
+                                ),
+                              ),
+                              if (future)
+                                InkWell(
+                                  onTap: toggleReminder,
+                                  borderRadius: BorderRadius.circular(99),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: accent.withValues(alpha: .3),
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                    child: Text(
+                                      marked ? '已预约' : '预约',
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               );
-          },
-          child: Padding(
-            padding: const EdgeInsets.all(7),
-            child: Text(
-              '${marked ? '🔔 ' : ''}${hm(s, p.start)}\n${p.title}',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.65,
-                color: past ? Colors.white38 : Colors.white,
-              ),
-            ),
+            },
           ),
         ),
       ),
