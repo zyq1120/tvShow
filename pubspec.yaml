@@ -1,7 +1,7 @@
 name: tv_show
 description: "APTV native live television client for Android, Windows and macOS."
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
-version: 1.0.12+13
+version: 1.0.13+14
 environment:
   sdk: ^3.14.0
 dependencies:
@@ -18,6 +18,8 @@ dependencies:
   http: ^1.7.0
   path_provider: ^2.1.6
 dev_dependencies:
+  integration_test:
+    sdk: flutter
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0

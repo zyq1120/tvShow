@@ -10,6 +10,7 @@ import 'package:tv_show/store.dart';
 
 import 'guide.dart' show SearchPanel, hm;
 import 'player/routing.dart';
+import 'player/policy.dart' show nextNeighbour;
 import 'player/stream.dart';
 export 'player/stream.dart' show warmup, stopWarmup;
 
@@ -64,8 +65,9 @@ class _PlayerPageState extends State<_PlayerPage> {
   TvStore get store => widget.store;
   var stream = GlobalKey<LiveStreamState>();
   final focus = FocusNode();
-  Timer? hide, jump, clock;
+  Timer? hide, jump, clock, prewarmTimer;
   String digits = '';
+  int lastDirection = 1;
   DateTime? lastBackgroundTap;
   bool visible = true, muted = false, floating = false;
   static const floatingWindow = MethodChannel('tv_show/picture_in_picture');
@@ -111,6 +113,8 @@ class _PlayerPageState extends State<_PlayerPage> {
     hide?.cancel();
     jump?.cancel();
     clock?.cancel();
+    prewarmTimer?.cancel();
+    stopWarmup();
     focus.dispose();
     super.dispose();
   }
@@ -129,6 +133,8 @@ class _PlayerPageState extends State<_PlayerPage> {
 
   void _pick(Channel c) {
     jump?.cancel();
+    prewarmTimer?.cancel();
+    prewarmTimer = null;
     setState(() {
       digits = '';
       channel = c;
@@ -139,7 +145,37 @@ class _PlayerPageState extends State<_PlayerPage> {
     _show();
   }
 
+  void _considerPrewarm() {
+    final player = stream.currentState;
+    if (player == null ||
+        !player.ready ||
+        player.paused ||
+        player.networkBuffering ||
+        store.settings['hwDecode'] == '软解' ||
+        (store.settings['dns'] ?? '') != '') {
+      prewarmTimer?.cancel();
+      prewarmTimer = null;
+      stopWarmup();
+      return;
+    }
+    if (prewarmTimer != null) return;
+    prewarmTimer = Timer(const Duration(seconds: 3), () {
+      prewarmTimer = null;
+      if (!mounted ||
+          stream.currentState?.ready != true ||
+          stream.currentState?.paused != false ||
+          stream.currentState?.networkBuffering != false) {
+        return;
+      }
+      final channels = store.channels;
+      final i = channels.indexWhere((item) => item.name == channel.name);
+      final next = nextNeighbour(i, channels.length, direction: lastDirection);
+      if (next != null) warmup(channels[next]);
+    });
+  }
+
   void _step(int delta) {
+    lastDirection = delta < 0 ? -1 : 1;
     final list = store.channels;
     final i = stepIndex(
       list.indexWhere((c) => c.name == channel.name),
@@ -327,6 +363,7 @@ class _PlayerPageState extends State<_PlayerPage> {
                     setState(() {
                       if (stream.currentState?.failed == true) visible = true;
                     });
+                    _considerPrewarm();
                   },
                 ),
                 if (visible)

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tv_show/store.dart';
 
 import 'routing.dart';
+import 'policy.dart';
 
 class _Session {
   _Session(this.url, bool hardware) {
@@ -22,6 +23,7 @@ class _Session {
   final player = Player();
   late final VideoController controller;
   bool closed = false;
+  bool prepared = false;
   void close() {
     if (closed) return;
     closed = true;
@@ -31,6 +33,10 @@ class _Session {
 
 _Session? _warm;
 Timer? _expiry;
+bool isPrewarmed(Channel channel) =>
+    channel.urls.isNotEmpty &&
+    _warm?.url == channel.urls.first &&
+    _warm?.prepared == true;
 void stopWarmup() {
   _expiry?.cancel();
   _warm?.close();
@@ -48,6 +54,9 @@ void warmup(Channel c) {
       await candidate.player.setVolume(0);
       if (!identical(candidate, _warm)) return;
       await candidate.player.open(Media(candidate.url), play: false);
+      if (identical(candidate, _warm) && !candidate.closed) {
+        candidate.prepared = true;
+      }
     } catch (_) {
       if (identical(candidate, _warm)) stopWarmup();
     }
@@ -76,7 +85,11 @@ class LiveStreamState extends State<LiveStream> {
   int? line;
   bool failed = false, ready = false;
   _Session? _session;
-  Timer? watchdog;
+  Timer? watchdog, stabilityTimer;
+  late AdaptiveBuffer adaptive;
+  LineHealth health = LineHealth();
+  Stopwatch? firstFrame;
+  bool stalled = false;
   StreamSubscription<Duration>? position;
   StreamSubscription<bool>? buffering, completed;
   SharedPreferences? prefs;
@@ -87,10 +100,12 @@ class LiveStreamState extends State<LiveStream> {
   List<String> get urls => widget.channel.urls;
   Map<int, int?> get timings => order.latencies;
   bool get paused => ready && !(_session?.player.state.playing ?? false);
+  bool get networkBuffering => _session?.player.state.buffering ?? true;
   @override
   void initState() {
     super.initState();
     order = LineOrder(0, 0, false);
+    adaptive = AdaptiveBuffer((settings['buffer'] as num?) ?? 2);
     _init();
   }
 
@@ -99,7 +114,13 @@ class LiveStreamState extends State<LiveStream> {
       prefs = await SharedPreferences.getInstance();
     } catch (_) {}
     if (!mounted || _session != null) return;
-    select(prefs?.getInt('$keyPrefix.line') ?? 0);
+    health = LineHealth.decode(prefs?.getString('$keyPrefix.health'));
+    final saved = prefs?.getInt('$keyPrefix.line') ?? 0;
+    select(
+      settings['autoLine'] == false
+          ? saved
+          : health.preferred(urls, saved, DateTime.now()),
+    );
     if (!widget.multi && urls.length > 1) {
       for (var i = 0; i < urls.length; i++) {
         unawaited(_probe(i));
@@ -124,18 +145,28 @@ class LiveStreamState extends State<LiveStream> {
     } catch (_) {}
     if (!mounted) return;
     order.latencies[i] = ms;
-    widget.onChanged?.call();
+    if (ms == null &&
+        !ready &&
+        line == i &&
+        settings['autoLine'] != false &&
+        urls.length > 1) {
+      _advance();
+    } else {
+      widget.onChanged?.call();
+    }
   }
 
   void select(int index) {
     final times = timings;
     order = LineOrder(urls.length, index, settings['autoLine'] != false);
-    _advance();
+    _advance(recordFailure: false);
     order.latencies.addAll(times);
   }
 
   void _release() {
     watchdog?.cancel();
+    stabilityTimer?.cancel();
+    stalled = false;
     position?.cancel();
     buffering?.cancel();
     completed?.cancel();
@@ -149,7 +180,16 @@ class LiveStreamState extends State<LiveStream> {
     widget.onChanged?.call();
   }
 
-  void _advance() {
+  void _advance({bool recordFailure = true}) {
+    if (recordFailure &&
+        line != null &&
+        (!ready || stalled) &&
+        line! < urls.length) {
+      health.failure(urls[line!], DateTime.now());
+      if (prefs != null) {
+        unawaited(prefs!.setString('$keyPrefix.health', health.encode()));
+      }
+    }
     _release();
     ready = false;
     line = order.next();
@@ -159,8 +199,13 @@ class LiveStreamState extends State<LiveStream> {
       return;
     }
     final url = urls[line!];
+    firstFrame = Stopwatch()..start();
     final hw = settings['hwDecode'] != '软解';
-    final reuse = _warm?.url == url && hw && (settings['dns'] ?? '') == '';
+    final reuse =
+        _warm?.url == url &&
+        _warm?.prepared == true &&
+        hw &&
+        (settings['dns'] ?? '') == '';
     if (reuse) {
       _session = _warm;
       _warm = null;
@@ -186,14 +231,13 @@ class LiveStreamState extends State<LiveStream> {
     try {
       final native = player.platform;
       if (native is NativePlayer) {
-        final buffer = (settings['buffer'] as num?) ?? 2;
         final low = settings['lowLatency'] == true;
-        await native.setProperty('cache-secs', '${low ? buffer : buffer * 3}');
+        final buffer = low
+            ? adaptive.seconds
+            : (adaptive.seconds * 3).clamp(0.5, 30.0);
+        await native.setProperty('cache-secs', '$buffer');
         if (active.closed) return;
-        await native.setProperty(
-          'demuxer-readahead-secs',
-          '${low ? buffer : buffer * 3}',
-        );
+        await native.setProperty('demuxer-readahead-secs', '$buffer');
         if (active.closed) return;
         final dns = settings['dns']?.toString() ?? '';
         if (InternetAddress.tryParse(dns) != null) {
@@ -232,16 +276,40 @@ class LiveStreamState extends State<LiveStream> {
       if (active.closed) return;
       watchdog?.cancel();
       ready = true;
+      health.success(
+        active.url,
+        firstFrame?.elapsedMilliseconds ?? 4000,
+        DateTime.now(),
+      );
+      if (prefs != null) {
+        unawaited(prefs!.setString('$keyPrefix.health', health.encode()));
+      }
       prefs?.setInt('$keyPrefix.line', line!);
       _refresh();
       buffering = player.stream.buffering.listen((waiting) {
         if (active.closed) return;
         if (waiting) {
+          if (!stalled) {
+            stalled = true;
+            health.stall(active.url);
+            if (prefs != null) {
+              unawaited(prefs!.setString('$keyPrefix.health', health.encode()));
+            }
+            adaptive.stall();
+            _applyAdaptive(active);
+          }
           _guard(active);
         } else {
+          stalled = false;
           watchdog?.cancel();
         }
         _refresh();
+      });
+      stabilityTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+        if (!active.closed && !stalled && active.player.state.playing) {
+          adaptive.stable();
+          _applyAdaptive(active);
+        }
       });
       if (widget.multi || settings['resume'] != true) return;
       final saved = prefs?.getInt('$keyPrefix.pos') ?? 0;
@@ -259,6 +327,21 @@ class LiveStreamState extends State<LiveStream> {
       });
     } catch (_) {
       if (!active.closed) _advance();
+    }
+  }
+
+  void _applyAdaptive(_Session active) {
+    final native = active.player.platform;
+    if (native is NativePlayer) {
+      final value = settings['lowLatency'] == true
+          ? adaptive.seconds
+          : (adaptive.seconds * 3).clamp(0.5, 30.0);
+      unawaited(native.setProperty('cache-secs', '$value').catchError((_) {}));
+      unawaited(
+        native
+            .setProperty('demuxer-readahead-secs', '$value')
+            .catchError((_) {}),
+      );
     }
   }
 
