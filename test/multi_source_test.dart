@@ -197,4 +197,27 @@ void main() {
       expect(store.epgError, isNotNull);
     },
   );
+  test('limits concurrent subscription downloads', () async {
+    var active = 0;
+    var peak = 0;
+    final store = TvStore(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('.xml')) return http.Response('', 503);
+        active++;
+        if (active > peak) peak = active;
+        await Future<void>.delayed(const Duration(milliseconds: 15));
+        active--;
+        return http.Response(
+          '#EXTM3U\n#EXTINF:-1,Channel\nhttps://example.org/live\n',
+          200,
+        );
+      }),
+    );
+    addTearDown(store.dispose);
+    for (var i = 0; i < 6; i++) {
+      await store.addSource('Source $i', 'https://example.org/source$i', '');
+    }
+    expect(store.enabledSources.length, 7);
+    expect(peak, lessThanOrEqualTo(3));
+  });
 }

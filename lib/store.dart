@@ -280,6 +280,23 @@ class TvStore extends ChangeNotifier {
     multiSource: settings['multiSource'],
     multicast: settings['multicast'],
   );
+  Future<void> _runLimited<T>(
+    Iterable<T> values,
+    Future<void> Function(T) action,
+    bool Function() isCurrent,
+  ) async {
+    final items = values.toList();
+    var next = 0;
+    Future<void> worker() async {
+      while (next < items.length && isCurrent()) {
+        final item = items[next++];
+        await action(item);
+      }
+    }
+
+    await Future.wait(List.generate(items.length.clamp(0, 3), (_) => worker()));
+  }
+
   List<Channel> _mergeChannels(
     List<Source> selected,
     Map<String, List<Channel>> loaded,
@@ -340,19 +357,17 @@ class TvStore extends ChangeNotifier {
       return;
     }
     final loaded = <String, List<Channel>>{};
-    await Future.wait(
-      selected.map((src) async {
-        final memory = _playlistMemory[src.id];
-        final cache =
-            await _read(src, 'm3u', src.url) ??
-            (memory?.$1 == src.url ? memory?.$2 : null);
-        if (cache != null) {
-          _playlistMemory[src.id] = (src.url, cache);
-          final list = _parse(cache);
-          if (list.isNotEmpty) loaded[src.id] = list;
-        }
-      }),
-    );
+    await _runLimited(selected, (src) async {
+      final memory = _playlistMemory[src.id];
+      final cache =
+          await _read(src, 'm3u', src.url) ??
+          (memory?.$1 == src.url ? memory?.$2 : null);
+      if (cache != null) {
+        _playlistMemory[src.id] = (src.url, cache);
+        final list = _parse(cache);
+        if (list.isNotEmpty) loaded[src.id] = list;
+      }
+    }, () => version == _load);
     if (version != _load) return;
     if (loaded.isNotEmpty) {
       _install(_mergeChannels(selected, loaded));
@@ -361,21 +376,19 @@ class TvStore extends ChangeNotifier {
     unawaited(reloadEpg());
     final failed = <String>[];
     final timer = Stopwatch()..start();
-    await Future.wait(
-      selected.map((src) async {
-        try {
-          final raw = await _fetch(src.url, 16 << 20);
-          final list = _parse(raw);
-          if (list.isEmpty) throw const FormatException('未解析到有效频道');
-          if (version != _load) return;
-          loaded[src.id] = list;
-          _playlistMemory[src.id] = (src.url, raw);
-          await _write(src, 'm3u', src.url, raw);
-        } catch (_) {
-          failed.add(src.name);
-        }
-      }),
-    );
+    await _runLimited(selected, (src) async {
+      try {
+        final raw = await _fetch(src.url, 16 << 20);
+        final list = _parse(raw);
+        if (list.isEmpty) throw const FormatException('未解析到有效频道');
+        if (version != _load) return;
+        loaded[src.id] = list;
+        _playlistMemory[src.id] = (src.url, raw);
+        await _write(src, 'm3u', src.url, raw);
+      } catch (_) {
+        failed.add(src.name);
+      }
+    }, () => version == _load);
     if (version != _load) return;
     if (loaded.isNotEmpty) {
       _install(_mergeChannels(selected, loaded));
@@ -411,35 +424,33 @@ class TvStore extends ChangeNotifier {
     _epgMemory.removeWhere((url, _) => !unique.containsKey(url));
     final all = <String, Map<String, List<Program>>>{};
     final failed = <String>[];
-    await Future.wait(
-      unique.entries.map((entry) async {
-        final url = entry.key, src = entry.value;
-        try {
-          final raw = await _fetch(url, 48 << 20);
-          final parsed = await compute(parseXmltv, raw);
-          if (parsed.isEmpty) throw const FormatException();
-          if (version != _epgLoad) return;
-          all[url] = parsed;
-          _epgMemory[url] = parsed;
-          await _write(src, 'xml', url, raw);
-        } catch (_) {
-          failed.add(src.name);
-          final cache = await _read(src, 'xml', url);
-          if (cache != null) {
-            try {
-              final parsed = await compute(parseXmltv, cache);
-              if (parsed.isNotEmpty && version == _epgLoad) {
-                all[url] = parsed;
-                _epgMemory[url] = parsed;
-              }
-            } catch (_) {}
-          }
-          if (!all.containsKey(url) && _epgMemory.containsKey(url)) {
-            all[url] = _epgMemory[url]!;
-          }
+    await _runLimited(unique.entries, (entry) async {
+      final url = entry.key, src = entry.value;
+      try {
+        final raw = await _fetch(url, 48 << 20);
+        final parsed = await compute(parseXmltv, raw);
+        if (parsed.isEmpty) throw const FormatException();
+        if (version != _epgLoad) return;
+        all[url] = parsed;
+        _epgMemory[url] = parsed;
+        await _write(src, 'xml', url, raw);
+      } catch (_) {
+        failed.add(src.name);
+        final cache = await _read(src, 'xml', url);
+        if (cache != null) {
+          try {
+            final parsed = await compute(parseXmltv, cache);
+            if (parsed.isNotEmpty && version == _epgLoad) {
+              all[url] = parsed;
+              _epgMemory[url] = parsed;
+            }
+          } catch (_) {}
         }
-      }),
-    );
+        if (!all.containsKey(url) && _epgMemory.containsKey(url)) {
+          all[url] = _epgMemory[url]!;
+        }
+      }
+    }, () => version == _epgLoad);
     if (version != _epgLoad) return;
     final merged = <String, List<Program>>{};
     for (final url in unique.keys) {
