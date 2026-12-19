@@ -938,7 +938,7 @@ class _DrawerState extends State<_Drawer> {
                                       1;
                                   final thumb =
                                       c.urls.isNotEmpty &&
-                                          widget.store.source.id == 'default'
+                                          widget.store.canPreview(c)
                                       ? Uri.http('20.205.8.91', '/frame', {
                                           'u': c.urls.first,
                                         }).toString()

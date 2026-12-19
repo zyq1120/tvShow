@@ -100,7 +100,8 @@ void main() {
       await t.importConfig(code);
       expect(t.favorites.single.name, '直播');
       await t.addSource('测试', 'https://example.org/new', '');
-      expect(t.channels, isEmpty);
+      expect(t.channels.map((c) => c.name), ['直播', '二台']);
+      expect(t.error, isNotNull);
       await t.removeSource(t.source);
       expect(t.channels.length, 2);
     },

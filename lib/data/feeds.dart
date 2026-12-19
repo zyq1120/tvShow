@@ -75,7 +75,7 @@ List<Channel> parseM3u(
     if (name.isEmpty) continue;
     final old = channels[name];
     final urls = old?.urls ?? <String>[];
-    if (urls.length < (multiSource ? 3 : 1) && !urls.contains(line)) {
+    if ((multiSource || urls.isEmpty) && !urls.contains(line)) {
       urls.add(line);
     }
     final logo = fields['tvg-logo'] ?? '';

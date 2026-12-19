@@ -21,6 +21,7 @@ const defaults = <String, dynamic>{
   'infoPosition': 'bl',
   'sources': [],
   'activeSourceId': 'default',
+  'enabledSourceIds': ['default'],
   'autoLine': true,
   'theme': 'apple',
   'beijing': true,
@@ -106,6 +107,20 @@ class Config {
         throw const FormatException();
       }
       c.settings['sources'] = entries;
+      final enabled = input.containsKey('enabledSourceIds')
+          ? List<String>.from(input['enabledSourceIds'] as List)
+          : <String>[c.settings['activeSourceId'] as String];
+      if (enabled.toSet().length != enabled.length ||
+          enabled.any((id) => !ids.contains(id))) {
+        throw const FormatException();
+      }
+      c.settings['enabledSourceIds'] = enabled;
+      if (enabled.isNotEmpty &&
+          !enabled.contains(c.settings['activeSourceId'])) {
+        c.settings['activeSourceId'] = enabled.first;
+      } else if (enabled.isEmpty) {
+        c.settings['activeSourceId'] = 'default';
+      }
       c.favorites = List<String>.from(obj['favorites'] ?? []).toSet().toList();
       c.recent = (obj['recent'] as List? ?? [])
           .map((r) => (r is String ? r : r['name']) as String)

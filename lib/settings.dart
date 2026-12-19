@@ -343,7 +343,7 @@ class _SettingsViewState extends State<SettingsView> {
                     s.loading
                         ? '正在同步…'
                         : s.error ??
-                              '${source.name} · ${s.channels.length} 个频道${s.latency == null ? "" : " · ${s.latency} ms"}',
+                              '已启用 ${s.enabledSources.length} 个订阅 · ${s.channels.length} 个频道${s.latency == null ? "" : " · ${s.latency} ms"}',
                     actions([
                       button('手动添加', () => add()),
                       button('扫码添加', pair),
@@ -355,9 +355,19 @@ class _SettingsViewState extends State<SettingsView> {
                       item.name,
                       '${item.url.split(":").first.toUpperCase()} · ${Uri.tryParse(item.url)?.host ?? ""}',
                       actions([
-                        item.id == source.id
-                            ? const Chip(label: Text('使用中'))
-                            : button('启用', () => s.selectSource(item)),
+                        Tooltip(
+                          message:
+                              s.enabledSources.any((src) => src.id == item.id)
+                              ? '停用 ${item.name}'
+                              : '启用 ${item.name}',
+                          child: Switch(
+                            value: s.enabledSources.any(
+                              (src) => src.id == item.id,
+                            ),
+                            onChanged: (enabled) =>
+                                run(() => s.setSourceEnabled(item, enabled)),
+                          ),
+                        ),
                         if (item.id != 'default')
                           button('删除', () async {
                             if (await confirm('删除订阅源？', item.name)) {
@@ -370,7 +380,7 @@ class _SettingsViewState extends State<SettingsView> {
                     'apple': '苹果 UI',
                     'smartisan': '锤子 UI',
                   }),
-                  toggle('多源聚合', 'multiSource', '同名频道最多合并 3 条线路'),
+                  toggle('多源聚合', 'multiSource', '合并已启用订阅中同名频道的线路，关闭时每频道保留一条'),
                   toggle('自动同步源', 'autoSync', '应用运行时定期更新频道列表'),
                   if (s.settings['autoSync'] == true)
                     options('同步周期', 'syncInterval', {

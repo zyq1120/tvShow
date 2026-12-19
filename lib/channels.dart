@@ -296,7 +296,7 @@ class _ChannelCardState extends State<ChannelCard> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (store.source.id == 'default')
+              if (store.canPreview(c))
                 Image.network(
                   frame.toString(),
                   fit: BoxFit.cover,

@@ -27,6 +27,15 @@ class TvStore extends ChangeNotifier {
   ];
   Source get source =>
       sources.firstWhere((s) => s.id == settings['activeSourceId']);
+  List<Source> get enabledSources {
+    final ids = List<String>.from(settings['enabledSourceIds'] as List);
+    return sources.where((s) => ids.contains(s.id)).toList();
+  }
+
+  final Set<String> _publicPreviewUrls = {};
+  bool canPreview(Channel channel) =>
+      channel.urls.isNotEmpty &&
+      _publicPreviewUrls.contains(channel.urls.first);
   List<Channel> channels = [];
   List<Channel> _original = [];
   Map<String, Channel> _index = {};
@@ -36,6 +45,10 @@ class TvStore extends ChangeNotifier {
   List<Channel> get recent => _resolve(_config.recent);
   Map<String, int> get pings => _config.pings;
   Map<String, List<Program>> _guide = {};
+  final Map<String, List<Program>> _resolvedGuide = {};
+  final Map<String, Set<String>> _channelGuideIds = {};
+  final Map<String, (String, String)> _playlistMemory = {};
+  final Map<String, Map<String, List<Program>>> _epgMemory = {};
   bool loading = false;
   String? error, epgError;
   int? latency;
@@ -89,7 +102,9 @@ class TvStore extends ChangeNotifier {
   }
 
   Future<void> set(String key, dynamic value) async {
-    if (key == 'sources' || key == 'activeSourceId') {
+    if (key == 'sources' ||
+        key == 'activeSourceId' ||
+        key == 'enabledSourceIds') {
       throw const FormatException('请使用订阅管理');
     }
     checkSetting(key, value);
@@ -114,30 +129,53 @@ class TvStore extends ChangeNotifier {
       'id': 'src_${DateTime.now().microsecondsSinceEpoch}',
     });
     settings['sources'] = [...settings['sources'], src.toJson()];
-    await selectSource(src);
+    settings['enabledSourceIds'] = [...settings['enabledSourceIds'], src.id];
+    settings['activeSourceId'] = src.id;
+    await _switch();
   }
 
   Future<void> selectSource(Source s) async {
     if (!sources.any((e) => e.id == s.id)) {
       throw const FormatException('订阅源不存在');
     }
+    final ids = List<String>.from(settings['enabledSourceIds']);
+    if (!ids.contains(s.id)) ids.add(s.id);
+    settings['enabledSourceIds'] = ids;
     settings['activeSourceId'] = s.id;
+    pings.clear();
+    await _switch();
+  }
+
+  Future<void> setSourceEnabled(Source s, bool enabled) async {
+    if (!sources.any((e) => e.id == s.id)) {
+      throw const FormatException('订阅源不存在');
+    }
+    final ids = List<String>.from(settings['enabledSourceIds']);
+    if (enabled && !ids.contains(s.id)) ids.add(s.id);
+    if (!enabled) ids.remove(s.id);
+    settings['enabledSourceIds'] = ids;
+    if (!ids.contains(settings['activeSourceId'])) {
+      settings['activeSourceId'] = ids.isEmpty ? 'default' : ids.first;
+    }
     pings.clear();
     await _switch();
   }
 
   Future<void> removeSource(Source s) async {
     if (s.id == builtin.id) return;
-    final active = s.id == source.id;
+    if (!sources.any((item) => item.id == s.id)) return;
+    final ids = List<String>.from(settings['enabledSourceIds'])..remove(s.id);
+    _playlistMemory.remove(s.id);
+    settings['enabledSourceIds'] = ids;
     settings['sources'] = [
       for (final item in sources.skip(1))
         if (item.id != s.id) item.toJson(),
     ];
-    if (active) {
-      await selectSource(builtin);
-    } else {
-      await _save();
+    if (settings['activeSourceId'] == s.id) {
+      settings['activeSourceId'] = ids.isEmpty ? 'default' : ids.first;
     }
+    pings.clear();
+    await _switch();
     if (_dir != null && RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(s.id)) {
       for (final ext in ['m3u', 'xml']) {
         try {
@@ -164,6 +202,7 @@ class TvStore extends ChangeNotifier {
   }
 
   void _install(List<Channel> list) {
+    _resolvedGuide.clear();
     _original = list;
     _index = {for (final c in list) c.name: c};
     _sort();
@@ -214,6 +253,10 @@ class TvStore extends ChangeNotifier {
     final response = await _client
         .send(http.Request('GET', Uri.parse(url)))
         .timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) {
+      await response.stream.listen((_) {}).cancel();
+      throw HttpException('HTTP ${response.statusCode}');
+    }
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in response.stream.timeout(
       const Duration(seconds: 15),
@@ -237,85 +280,214 @@ class TvStore extends ChangeNotifier {
     multiSource: settings['multiSource'],
     multicast: settings['multicast'],
   );
+  List<Channel> _mergeChannels(
+    List<Source> selected,
+    Map<String, List<Channel>> loaded,
+  ) {
+    final combined = <String, Channel>{};
+    _publicPreviewUrls.clear();
+    _channelGuideIds.clear();
+    for (final source in selected) {
+      for (final channel in loaded[source.id] ?? <Channel>[]) {
+        if (source.id == 'default') _publicPreviewUrls.addAll(channel.urls);
+        if (channel.tvgId.isNotEmpty) {
+          (_channelGuideIds[channel.name] ??= <String>{}).add(channel.tvgId);
+        }
+        final old = combined[channel.name];
+        if (old == null) {
+          combined[channel.name] = Channel(
+            name: channel.name,
+            group: channel.group,
+            logo: channel.logo,
+            tvgId: channel.tvgId,
+            urls: [...channel.urls],
+          );
+        } else if (settings['multiSource'] == true) {
+          for (final url in channel.urls) {
+            if (!old.urls.contains(url)) old.urls.add(url);
+          }
+          if ((old.logo.isEmpty && channel.logo.isNotEmpty) ||
+              (old.tvgId.isEmpty && channel.tvgId.isNotEmpty)) {
+            combined[channel.name] = Channel(
+              name: old.name,
+              group: old.group,
+              logo: old.logo.isEmpty ? channel.logo : old.logo,
+              tvgId: old.tvgId.isEmpty ? channel.tvgId : old.tvgId,
+              urls: old.urls,
+            );
+          }
+        }
+      }
+    }
+    return combined.values.toList();
+  }
+
   Future<void> sync() async {
     final version = ++_load;
-    final src = source;
+    final selected = enabledSources;
     loading = true;
     error = null;
     _notify();
-    if (_dir != null) {
-      final cache = await _read(src, 'm3u', src.url);
-      if (version != _load) return;
-      if (cache != null) {
-        final parsed = _parse(cache);
-        _install(parsed);
-        _notify();
-      }
+    if (selected.isEmpty) {
+      _publicPreviewUrls.clear();
+      _channelGuideIds.clear();
+      _epgMemory.clear();
+      _install([]);
+      _guide = {};
+      loading = false;
+      _epgLoad++;
+      _notify();
+      return;
+    }
+    final loaded = <String, List<Channel>>{};
+    await Future.wait(
+      selected.map((src) async {
+        final memory = _playlistMemory[src.id];
+        final cache =
+            await _read(src, 'm3u', src.url) ??
+            (memory?.$1 == src.url ? memory?.$2 : null);
+        if (cache != null) {
+          _playlistMemory[src.id] = (src.url, cache);
+          final list = _parse(cache);
+          if (list.isNotEmpty) loaded[src.id] = list;
+        }
+      }),
+    );
+    if (version != _load) return;
+    if (loaded.isNotEmpty) {
+      _install(_mergeChannels(selected, loaded));
+      _notify();
     }
     unawaited(reloadEpg());
+    final failed = <String>[];
     final timer = Stopwatch()..start();
-    try {
-      final raw = await _fetch(src.url, 16 << 20);
-      if (version != _load) return;
-      final list = _parse(raw);
-      if (list.isEmpty) throw const FormatException('未解析到有效频道');
-      latency = timer.elapsedMilliseconds;
-      _install(list);
-      await _write(src, 'm3u', src.url, raw);
-    } catch (e) {
-      if (version == _load) {
-        error =
-            '${channels.isEmpty ? "订阅加载失败" : "更新失败，保留已有频道"} · ${e is FormatException ? e.message : "请检查地址或网络"}';
-      }
-    } finally {
-      if (version == _load) {
-        loading = false;
-        _notify();
-      }
+    await Future.wait(
+      selected.map((src) async {
+        try {
+          final raw = await _fetch(src.url, 16 << 20);
+          final list = _parse(raw);
+          if (list.isEmpty) throw const FormatException('未解析到有效频道');
+          if (version != _load) return;
+          loaded[src.id] = list;
+          _playlistMemory[src.id] = (src.url, raw);
+          await _write(src, 'm3u', src.url, raw);
+        } catch (_) {
+          failed.add(src.name);
+        }
+      }),
+    );
+    if (version != _load) return;
+    if (loaded.isNotEmpty) {
+      _install(_mergeChannels(selected, loaded));
+    } else {
+      _publicPreviewUrls.clear();
+      _install([]);
     }
+    latency = failed.length == selected.length
+        ? null
+        : timer.elapsedMilliseconds;
+    error = failed.isEmpty
+        ? null
+        : '订阅更新失败：${failed.join('、')}。${loaded.isEmpty ? '请检查地址或网络' : '已保留可用数据'}';
+    loading = false;
+    _notify();
   }
 
   Future<void> reloadEpg() async {
     final version = ++_epgLoad;
-    final src = source;
-    final url = src.epg.isEmpty ? builtin.epg : src.epg;
-    epgError = null;
-    try {
-      if (_guide.isEmpty) {
-        final raw = await _read(src, 'xml', url);
-        if (raw != null) {
-          try {
-            final cached = await compute(parseXmltv, raw);
-            if (version != _epgLoad) return;
-            _guide = cached;
-            _notify();
-          } catch (_) {
-            // A truncated cache must not prevent downloading a new guide.
+    final selected = enabledSources;
+    if (selected.isEmpty) {
+      _guide = {};
+      _epgMemory.clear();
+      _resolvedGuide.clear();
+      epgError = null;
+      _notify();
+      return;
+    }
+    final unique = <String, Source>{};
+    for (final src in selected) {
+      unique.putIfAbsent(src.epg.isEmpty ? builtin.epg : src.epg, () => src);
+    }
+    _epgMemory.removeWhere((url, _) => !unique.containsKey(url));
+    final all = <String, Map<String, List<Program>>>{};
+    final failed = <String>[];
+    await Future.wait(
+      unique.entries.map((entry) async {
+        final url = entry.key, src = entry.value;
+        try {
+          final raw = await _fetch(url, 48 << 20);
+          final parsed = await compute(parseXmltv, raw);
+          if (parsed.isEmpty) throw const FormatException();
+          if (version != _epgLoad) return;
+          all[url] = parsed;
+          _epgMemory[url] = parsed;
+          await _write(src, 'xml', url, raw);
+        } catch (_) {
+          failed.add(src.name);
+          final cache = await _read(src, 'xml', url);
+          if (cache != null) {
+            try {
+              final parsed = await compute(parseXmltv, cache);
+              if (parsed.isNotEmpty && version == _epgLoad) {
+                all[url] = parsed;
+                _epgMemory[url] = parsed;
+              }
+            } catch (_) {}
+          }
+          if (!all.containsKey(url) && _epgMemory.containsKey(url)) {
+            all[url] = _epgMemory[url]!;
           }
         }
+      }),
+    );
+    if (version != _epgLoad) return;
+    final merged = <String, List<Program>>{};
+    for (final url in unique.keys) {
+      for (final entry in (all[url] ?? <String, List<Program>>{}).entries) {
+        final list = merged.putIfAbsent(entry.key, () => []);
+        final seen = {
+          for (final p in list)
+            '${p.start.millisecondsSinceEpoch}:${p.end.millisecondsSinceEpoch}:${p.title}',
+        };
+        for (final p in entry.value) {
+          if (seen.add(
+            '${p.start.millisecondsSinceEpoch}:${p.end.millisecondsSinceEpoch}:${p.title}',
+          )) {
+            list.add(p);
+          }
+        }
+        list.sort((a, b) => a.start.compareTo(b.start));
       }
-      if (version != _epgLoad) return;
-      final raw = await _fetch(url, 48 << 20);
-      if (version != _epgLoad) return;
-      final index = await compute(parseXmltv, raw);
-      if (version != _epgLoad) return;
-      if (index.isEmpty) throw const FormatException();
-      _guide = index;
-      await _write(src, 'xml', url, raw);
-    } catch (_) {
-      if (version == _epgLoad) epgError = '节目单更新失败，请检查 XMLTV 地址或网络';
     }
-    if (version == _epgLoad) _notify();
+    _guide = merged;
+    _resolvedGuide.clear();
+    epgError = failed.isEmpty ? null : '部分节目单更新失败：${failed.join('、')}';
+    _notify();
   }
 
-  List<Program> guide(Channel c) {
+  List<Program> guide(Channel c) => _resolvedGuide.putIfAbsent(c.name, () {
     final key = guideKey(c.name);
     final simple = RegExp(r'^CCTV\d{1,2}\+?').firstMatch(key)?[0];
-    return _guide[guideKey(c.tvgId)] ??
-        _guide[key] ??
-        _guide[simple] ??
-        const [];
-  }
+    final keys = <String>{
+      for (final id in _channelGuideIds[c.name] ?? <String>{}) guideKey(id),
+      if (c.tvgId.isNotEmpty) guideKey(c.tvgId),
+      key,
+      ?simple,
+    };
+    final result = <Program>[];
+    final seen = <String>{};
+    for (final id in keys) {
+      for (final p in _guide[id] ?? <Program>[]) {
+        if (seen.add(
+          '${p.start.millisecondsSinceEpoch}:${p.end.millisecondsSinceEpoch}:${p.title}',
+        )) {
+          result.add(p);
+        }
+      }
+    }
+    result.sort((a, b) => a.start.compareTo(b.start));
+    return result;
+  });
 
   Program? current(Channel c) {
     final now = DateTime.now();
