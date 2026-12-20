@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'store.dart';
+import 'channel_logo.dart';
 import 'playback.dart';
 import 'main.dart' show badge;
 
@@ -252,12 +253,7 @@ class _ChannelCardState extends State<ChannelCard> {
         ? empty
         : Padding(
             padding: const EdgeInsets.all(14),
-            child: Image.network(
-              c.logo,
-              fit: BoxFit.contain,
-              cacheWidth: 400,
-              errorBuilder: (_, _, _) => empty,
-            ),
+            child: ChannelLogo(urls: c.logoCandidates, placeholder: empty),
           );
     // Private M3U links must never be sent to the public thumbnail service.
     return Focus(

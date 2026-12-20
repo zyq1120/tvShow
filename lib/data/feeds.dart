@@ -25,9 +25,13 @@ class Channel {
     required this.logo,
     required this.urls,
     this.tvgId = '',
+    this.additionalLogos = const [],
   });
   final String name, group, logo, tvgId;
   final List<String> urls;
+  final List<String> additionalLogos;
+  List<String> get logoCandidates =>
+      {if (logo.isNotEmpty) logo, ...additionalLogos}.toList();
 }
 
 class Program {
@@ -89,6 +93,7 @@ List<Channel> parseM3u(
           ? logo
           : '',
       urls: urls,
+      additionalLogos: [...?old?.logoCandidates, if (validUrl(logo)) logo],
       tvgId: old?.tvgId ?? fields['tvg-id'] ?? '',
     );
   }

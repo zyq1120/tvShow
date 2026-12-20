@@ -36,17 +36,11 @@ class TvStore extends ChangeNotifier {
   bool canPreview(Channel channel) =>
       channel.urls.isNotEmpty &&
       _publicPreviewUrls.contains(channel.urls.first);
-  String previewUrl(Channel channel, {int revision = 0}) => Uri.http(
-    '20.205.8.91',
-    '/frame',
-    {
-      'u': channel.urls.first,
-      if (revision > 0) ...{
-        'fresh': '1',
-        'r': '$revision',
-      },
-    },
-  ).toString();
+  String previewUrl(Channel channel, {int revision = 0}) =>
+      Uri.http('20.205.8.91', '/frame', {
+        'u': channel.urls.first,
+        if (revision > 0) ...{'fresh': '1', 'r': '$revision'},
+      }).toString();
   List<Channel> channels = [];
   List<Channel> _original = [];
   Map<String, Channel> _index = {};
@@ -327,6 +321,7 @@ class TvStore extends ChangeNotifier {
             name: channel.name,
             group: channel.group,
             logo: channel.logo,
+            additionalLogos: channel.logoCandidates,
             tvgId: channel.tvgId,
             urls: [...channel.urls],
           );
@@ -334,12 +329,15 @@ class TvStore extends ChangeNotifier {
           for (final url in channel.urls) {
             if (!old.urls.contains(url)) old.urls.add(url);
           }
-          if ((old.logo.isEmpty && channel.logo.isNotEmpty) ||
-              (old.tvgId.isEmpty && channel.tvgId.isNotEmpty)) {
+          {
             combined[channel.name] = Channel(
               name: old.name,
               group: old.group,
               logo: old.logo.isEmpty ? channel.logo : old.logo,
+              additionalLogos: {
+                ...old.logoCandidates,
+                ...channel.logoCandidates,
+              }.toList(),
               tvgId: old.tvgId.isEmpty ? channel.tvgId : old.tvgId,
               urls: old.urls,
             );
@@ -469,7 +467,11 @@ class TvStore extends ChangeNotifier {
         final list = merged.putIfAbsent(entry.key, () => []);
         final seen = <(int, int, String)>{
           for (final p in list)
-            (p.start.millisecondsSinceEpoch, p.end.millisecondsSinceEpoch, p.title),
+            (
+              p.start.millisecondsSinceEpoch,
+              p.end.millisecondsSinceEpoch,
+              p.title,
+            ),
         };
         for (final p in entry.value) {
           if (seen.add((
@@ -612,7 +614,9 @@ class TvStore extends ChangeNotifier {
           final response = await _client
               .send(request)
               .timeout(const Duration(seconds: 5));
-          final sub = response.stream.timeout(const Duration(seconds: 5)).listen((_) {});
+          final sub = response.stream
+              .timeout(const Duration(seconds: 5))
+              .listen((_) {});
           try {
             await sub.asFuture<void>().timeout(const Duration(seconds: 1));
           } on TimeoutException {
