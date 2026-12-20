@@ -260,13 +260,6 @@ class _ChannelCardState extends State<ChannelCard> {
             ),
           );
     // Private M3U links must never be sent to the public thumbnail service.
-    final frame = Uri.http('20.205.8.91', '/frame', {
-      'u': c.urls.first,
-      if (store.frameRevision > 0) ...{
-        'fresh': '1',
-        'r': '${store.frameRevision}',
-      },
-    });
     return Focus(
       onKeyEvent: (_, e) {
         if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.keyS) {
@@ -298,7 +291,7 @@ class _ChannelCardState extends State<ChannelCard> {
             children: [
               if (store.canPreview(c))
                 Image.network(
-                  frame.toString(),
+                  store.previewUrl(c, revision: store.frameRevision),
                   fit: BoxFit.cover,
                   cacheWidth: 480,
                   errorBuilder: (_, _, _) => logo(),

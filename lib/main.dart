@@ -150,9 +150,10 @@ class _HomeState extends State<Home> {
       grid.currentState?.relative(
         key == LogicalKeyboardKey.arrowRight ? 1 : -1,
       );
-    } else if (RegExp(r'^[0-9]$').hasMatch(e.character ?? '')) {
+    } else if (RegExp(r'^[0-9]$').hasMatch(e.character ?? key.keyLabel)) {
+      final ch = e.character ?? key.keyLabel;
       setState(
-        () => digits = (digits.length >= 4 ? '' : digits) + e.character!,
+        () => digits = (digits.length >= 4 ? '' : digits) + ch,
       );
       digitTimer?.cancel();
       digitTimer = Timer(const Duration(milliseconds: 1050), jumpNumber);

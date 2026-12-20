@@ -157,10 +157,10 @@ class LiveStreamState extends State<LiveStream> {
   }
 
   void select(int index) {
-    final times = timings;
+    final times = Map<int, int?>.of(timings);
     order = LineOrder(urls.length, index, settings['autoLine'] != false);
-    _advance(recordFailure: false);
     order.latencies.addAll(times);
+    _advance(recordFailure: false);
   }
 
   void _release() {

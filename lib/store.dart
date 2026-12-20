@@ -36,6 +36,17 @@ class TvStore extends ChangeNotifier {
   bool canPreview(Channel channel) =>
       channel.urls.isNotEmpty &&
       _publicPreviewUrls.contains(channel.urls.first);
+  String previewUrl(Channel channel, {int revision = 0}) => Uri.http(
+    '20.205.8.91',
+    '/frame',
+    {
+      'u': channel.urls.first,
+      if (revision > 0) ...{
+        'fresh': '1',
+        'r': '$revision',
+      },
+    },
+  ).toString();
   List<Channel> channels = [];
   List<Channel> _original = [];
   Map<String, Channel> _index = {};
@@ -277,8 +288,8 @@ class TvStore extends ChangeNotifier {
 
   List<Channel> _parse(String input) => parseM3u(
     input,
-    multiSource: settings['multiSource'],
-    multicast: settings['multicast'],
+    multiSource: settings['multiSource'] == true,
+    multicast: settings['multicast'] == true,
   );
   Future<void> _runLimited<T>(
     Iterable<T> values,
@@ -456,14 +467,16 @@ class TvStore extends ChangeNotifier {
     for (final url in unique.keys) {
       for (final entry in (all[url] ?? <String, List<Program>>{}).entries) {
         final list = merged.putIfAbsent(entry.key, () => []);
-        final seen = {
+        final seen = <(int, int, String)>{
           for (final p in list)
-            '${p.start.millisecondsSinceEpoch}:${p.end.millisecondsSinceEpoch}:${p.title}',
+            (p.start.millisecondsSinceEpoch, p.end.millisecondsSinceEpoch, p.title),
         };
         for (final p in entry.value) {
-          if (seen.add(
-            '${p.start.millisecondsSinceEpoch}:${p.end.millisecondsSinceEpoch}:${p.title}',
-          )) {
+          if (seen.add((
+            p.start.millisecondsSinceEpoch,
+            p.end.millisecondsSinceEpoch,
+            p.title,
+          ))) {
             list.add(p);
           }
         }
@@ -486,12 +499,14 @@ class TvStore extends ChangeNotifier {
       ?simple,
     };
     final result = <Program>[];
-    final seen = <String>{};
+    final seen = <(int, int, String)>{};
     for (final id in keys) {
       for (final p in _guide[id] ?? <Program>[]) {
-        if (seen.add(
-          '${p.start.millisecondsSinceEpoch}:${p.end.millisecondsSinceEpoch}:${p.title}',
-        )) {
+        if (seen.add((
+          p.start.millisecondsSinceEpoch,
+          p.end.millisecondsSinceEpoch,
+          p.title,
+        ))) {
           result.add(p);
         }
       }
@@ -546,9 +561,10 @@ class TvStore extends ChangeNotifier {
   void _checkReminders() {
     if (_config.reminders.isEmpty) return;
     final now = DateTime.now();
-    final due = _config.reminders.entries
-        .where((r) => !now.isBefore(DateTime.parse(r.value)))
-        .toList();
+    final due = _config.reminders.entries.where((r) {
+      final at = DateTime.tryParse(r.value);
+      return at != null && !now.isBefore(at);
+    }).toList();
     if (due.isEmpty) return;
     for (final c in channels) {
       final p = current(c);
@@ -584,13 +600,26 @@ class TvStore extends ChangeNotifier {
     Future<void> worker() async {
       while (i < queue.length && version == _speed) {
         final c = queue[i++];
+        if (c.urls.isEmpty) {
+          if (version != _speed) return;
+          speedProgress = ++done / queue.length;
+          if (done % 5 == 0) _notify();
+          continue;
+        }
         final timer = Stopwatch()..start();
         try {
           final request = http.Request('GET', Uri.parse(c.urls.first));
           final response = await _client
               .send(request)
               .timeout(const Duration(seconds: 5));
-          await response.stream.first.timeout(const Duration(seconds: 5));
+          final sub = response.stream.timeout(const Duration(seconds: 5)).listen((_) {});
+          try {
+            await sub.asFuture<void>().timeout(const Duration(seconds: 1));
+          } on TimeoutException {
+            // Receiving headers/initial bytes is enough for latency check.
+          } finally {
+            await sub.cancel();
+          }
           if (version == _speed &&
               response.statusCode >= 200 &&
               response.statusCode < 300) {

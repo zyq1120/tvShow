@@ -312,7 +312,6 @@ class _PlayerPageState extends State<_PlayerPage> {
   @override
   Widget build(BuildContext context) {
     final current = stream.currentState;
-    final time = DateTime.now().toUtc().add(const Duration(hours: 8));
     final info = store.settings['infoPosition'] ?? 'bl';
     final right = info.endsWith('r');
     final top = info.startsWith('t');
@@ -410,11 +409,10 @@ class _PlayerPageState extends State<_PlayerPage> {
                                     ),
                                   ),
                                 ),
-                                if (store.settings['beijing'] == true)
-                                  Text(
-                                    '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
-                                    style: const TextStyle(fontSize: 16),
-                                  ),
+                                Text(
+                                  hm(store, DateTime.now()),
+                                  style: const TextStyle(fontSize: 16),
+                                ),
                                 IconButton(
                                   tooltip: '收藏频道',
                                   onPressed: () {
@@ -936,12 +934,8 @@ class _DrawerState extends State<_Drawer> {
                                         (item) => item.name == c.name,
                                       ) +
                                       1;
-                                  final thumb =
-                                      c.urls.isNotEmpty &&
-                                          widget.store.canPreview(c)
-                                      ? Uri.http('20.205.8.91', '/frame', {
-                                          'u': c.urls.first,
-                                        }).toString()
+                                  final thumb = widget.store.canPreview(c)
+                                      ? widget.store.previewUrl(c)
                                       : '';
                                   return Padding(
                                     padding: const EdgeInsets.only(bottom: 8),
@@ -982,6 +976,7 @@ class _DrawerState extends State<_Drawer> {
                                                       : Image.network(
                                                           thumb,
                                                           fit: BoxFit.cover,
+                                                          cacheWidth: 160,
                                                           errorBuilder: (_, _, _) =>
                                                               const ColoredBox(
                                                                 color: Color(
