@@ -16,7 +16,7 @@ dependencies:
   qr_flutter: ^4.1.0
   xml: ^7.2.0
   http: ^1.7.0
-  path_provider: ^2.1.6
+  path_provider: ^2.1.7
 dev_dependencies:
   integration_test:
     sdk: flutter
